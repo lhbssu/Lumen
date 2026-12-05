@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+desktop/app/node_modules/
+
+# Electron runtime and local build output
+desktop/electron/
+desktop/release/
+dist/
+*.blockmap
+builder-debug.yml
+*.log
+
+# Local profiles, credentials and certificates
+*.ovpn
+*.conf
+*.crt
+*.cer
+*.pem
+*.key
+*.p12
+*.pfx
+*.ta
+*.tls
+credentials.json
+killswitch.json
+
+# Environment and editor files
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

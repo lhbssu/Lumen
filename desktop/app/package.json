@@ -1,0 +1,53 @@
+{
+  "name": "lumen",
+  "productName": "Lumen",
+  "version": "1.5.0",
+  "description": "Lumen — Windows OpenVPN client",
+  "main": "main.js",
+  "author": "Lumen",
+  "license": "MIT",
+  "devDependencies": {
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "Lumen.Desktop",
+    "productName": "Lumen",
+    "electronVersion": "45.6.1",
+    "electronDist": "../electron",
+    "npmRebuild": false,
+    "asar": false,
+    "compression": "normal",
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.js",
+      "engine.js",
+      "killswitch.js",
+      "preload.js",
+      "package.json",
+      "renderer/**/*",
+      "assets/**/*",
+      "resources/**/*"
+    ],
+    "win": {
+      "icon": "assets/lumen.ico",
+      "target": ["portable", "nsis"],
+      "requestedExecutionLevel": "requireAdministrator",
+      "signAndEditExecutable": true,
+      "artifactName": "Lumen-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Lumen ${version} Portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Lumen",
+      "artifactName": "Lumen Setup ${version}.${ext}"
+    }
+  }
+}

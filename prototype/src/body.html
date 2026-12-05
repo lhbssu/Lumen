@@ -1,0 +1,474 @@
+<div class="stage">
+
+  <div class="window" id="app" data-width="1000" data-theme="light" data-collapsed="false" data-state="disconnected">
+
+    <!-- ======================= title bar ======================= -->
+    <header class="titlebar">
+      <div class="titlebar__brand" aria-hidden="true"><span class="icon">&#xE705;</span></div>
+
+      <button class="profile" id="profileBtn" aria-haspopup="menu" aria-expanded="false" title="切换配置">
+        <span id="profileFlag"></span>
+        <span class="profile__name" id="profileName">Tokyo-01</span>
+        <span class="icon profile__chev" aria-hidden="true">&#xE70D;</span>
+      </button>
+
+      <div class="titlebar__spacer"></div>
+
+      <div class="titlebar__search" id="titleSearch" hidden>
+        <span class="icon" aria-hidden="true">&#xE721;</span>
+        <input id="searchInput" type="text" placeholder="搜索服务器" aria-label="搜索服务器" autocomplete="off" spellcheck="false">
+        <button class="search__clear" id="searchClear" aria-label="清除搜索" hidden><span class="icon" aria-hidden="true">&#xE711;</span></button>
+      </div>
+
+      <button class="icon-btn" id="helpBtn" aria-label="帮助" aria-haspopup="menu" aria-expanded="false" title="帮助">
+        <span class="icon" aria-hidden="true">&#xE897;</span>
+      </button>
+
+      <div class="captions">
+        <button class="caption" data-caption="min" aria-label="最小化" title="最小化"><span class="icon" aria-hidden="true">&#xE921;</span></button>
+        <button class="caption" data-caption="max" aria-label="最大化" title="最大化"><span class="icon" aria-hidden="true">&#xE922;</span></button>
+        <button class="caption caption--close" data-caption="close" aria-label="关闭" title="关闭"><span class="icon" aria-hidden="true">&#xE8BB;</span></button>
+      </div>
+    </header>
+
+    <div class="shell">
+
+      <!-- ======================= sidebar ======================= -->
+      <aside class="sidebar" aria-label="侧边栏">
+        <nav class="nav" aria-label="主导航">
+          <button class="nav__item" data-page="connect" aria-current="page" aria-label="连接" data-tip="连接">
+            <span class="icon" aria-hidden="true">&#xE705;</span><span class="nav__label">连接</span>
+          </button>
+          <button class="nav__item" data-page="servers" aria-label="服务器" data-tip="服务器">
+            <span class="icon" aria-hidden="true">&#xE774;</span><span class="nav__label">服务器</span>
+          </button>
+          <button class="nav__item" data-page="settings" aria-label="设置" data-tip="设置">
+            <span class="icon" aria-hidden="true">&#xE713;</span><span class="nav__label">设置</span>
+          </button>
+          <button class="nav__item" data-page="logs" aria-label="日志" data-tip="日志">
+            <span class="icon" aria-hidden="true">&#xE8A5;</span><span class="nav__label">日志</span>
+          </button>
+        </nav>
+
+        <div class="sidebar__foot">
+          <button class="account" id="accountBtn" aria-label="账户与凭据" data-tip="账户与凭据">
+            <span class="avatar" aria-hidden="true">A</span>
+            <span class="account__text"><b>alex@corp</b><small>本地凭据</small></span>
+          </button>
+          <div class="sidebar__meta">Lumen 1.5.0 · Windows</div>
+          <button class="collapse" id="collapseBtn" aria-expanded="true" aria-label="折叠侧边栏" data-tip="折叠侧边栏">
+            <span class="icon" id="collapseIcon" aria-hidden="true">&#xE76B;</span>
+            <span class="nav__label">折叠</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- ======================= main ======================= -->
+      <main class="main" id="main">
+
+        <!-- ------------------- page: connect ------------------- -->
+        <section class="page page--connect is-active" id="page-connect" data-page="connect" aria-labelledby="connectStatus">
+          <div class="connect" id="connectCluster">
+            <div class="connect__statusline">
+              <span class="status-dot" aria-hidden="true"></span>
+              <h1 class="connect__status" id="connectStatus" tabindex="-1">未连接</h1>
+            </div>
+
+            <button class="power" id="powerBtn" aria-label="连接到 Tokyo-01">
+              <span class="power__ring" aria-hidden="true"></span>
+              <span class="icon power__glyph" id="powerGlyph" aria-hidden="true">&#xE7E8;</span>
+            </button>
+
+            <div class="connect__server" id="connectServer"></div>
+            <div class="connect__detail" id="connectDetail"></div>
+
+            <div class="connect__actions">
+              <button class="text-btn disconnect" id="disconnectBtn" hidden>断开</button>
+              <button class="text-btn" id="retryBtn" hidden>立即重试</button>
+            </div>
+
+            <div class="notice" id="notice" role="status" hidden></div>
+          </div>
+
+          <div class="connect__empty" id="connectEmpty" hidden>
+            <div class="empty">
+              <span class="icon empty__icon" aria-hidden="true">&#xE8E5;</span>
+              <h2>还没有配置</h2>
+              <p>导入一个 <span class="mono">.ovpn</span> 文件开始。配置和凭据只保存在这台电脑上。</p>
+              <div class="empty__actions">
+                <button class="btn btn--primary" id="importBtn">导入 .ovpn</button>
+                <button class="btn btn--secondary" id="importOpenVpnBtn">从 OpenVPN 迁移</button>
+              </div>
+              <p class="empty__hint">也可以把一个或多个 .ovpn 文件拖进窗口。</p>
+            </div>
+          </div>
+
+          <footer class="connect__footer" id="connectFooter">
+            <button class="badge" id="protoBadge" aria-haspopup="dialog" aria-expanded="false" title="协议详情">
+              <span class="icon" aria-hidden="true">&#xE968;</span>
+              <span id="badgeText">UDP · 1194 · AES-256-GCM</span>
+              <span class="icon badge__chev" aria-hidden="true">&#xE70D;</span>
+            </button>
+            <div class="traffic">本次累计流量 <span class="mono" id="traffic">↓ 0 B · ↑ 0 B</span></div>
+          </footer>
+        </section>
+
+        <!-- ------------------- page: servers ------------------- -->
+        <section class="page page--servers" id="page-servers" data-page="servers" aria-labelledby="serversTitle">
+          <div class="page__inner">
+            <header class="page-head">
+              <div>
+                <h1 class="page-title" id="serversTitle" tabindex="-1">服务器</h1>
+                <p class="page-sub" id="serversSub">8 个配置 · 3 个收藏</p>
+              </div>
+              <div class="page-head__actions">
+                <button class="btn btn--primary" id="fastestBtn" title="连接最低延迟节点">
+                  <span class="icon" aria-hidden="true">&#xE945;</span>
+                  <span class="btn-label">连接最低延迟</span>
+                </button>
+                <button class="icon-btn" id="importSrvBtn" aria-label="导入 .ovpn" title="导入 .ovpn">
+                  <span class="icon" aria-hidden="true">&#xE710;</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="toolbar">
+              <div class="seg" id="filterSeg" role="group" aria-label="服务器筛选">
+                <button data-filter="all" aria-pressed="true">全部</button>
+                <button data-filter="fav" aria-pressed="false">收藏</button>
+                <button data-filter="recent" aria-pressed="false">最近</button>
+              </div>
+              <span class="toolbar__hint" id="resultCount">按延迟排序</span>
+            </div>
+
+            <div class="srv-card">
+              <div class="srv srv--head" aria-hidden="true">
+                <span></span>
+                <span class="srv__col">服务器</span>
+                <span class="srv__col">延迟</span>
+                <span class="srv__col col-load">负载</span>
+                <span></span>
+              </div>
+              <div id="srvList" role="listbox" aria-label="服务器列表" aria-multiselectable="true"></div>
+              <div class="srv-empty" id="srvEmpty" hidden>
+                <span class="icon" id="srvEmptyIcon" aria-hidden="true">&#xE721;</span>
+                <h3 id="srvEmptyTitle">没有匹配的服务器</h3>
+                <p id="srvEmptyDesc">试试城市名、国家或两位国家代码。</p>
+                <button class="btn btn--primary" id="srvEmptyBtn">清除搜索</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="selbar" id="selbar" hidden>
+            <span class="selbar__count" id="selCount">已选 1 项</span>
+            <button class="btn btn--primary btn--sm" id="selConnectBtn"><span class="icon" aria-hidden="true">&#xE703;</span>连接</button>
+            <button class="btn btn--quiet btn--sm" id="selDefaultBtn">设为默认</button>
+            <button class="btn btn--danger btn--sm" id="selDeleteBtn">删除</button>
+            <button class="icon-btn" id="selClearBtn" aria-label="清除选择" title="清除选择"><span class="icon" aria-hidden="true">&#xE711;</span></button>
+          </div>
+        </section>
+
+        <!-- ------------------- page: settings ------------------- -->
+        <section class="page page--settings" id="page-settings" data-page="settings" aria-labelledby="settingsTitle">
+          <div class="page__inner">
+            <header class="page-head">
+              <div>
+                <h1 class="page-title" id="settingsTitle" tabindex="-1">设置</h1>
+                <p class="page-sub">保存在本机 · 更改立即生效</p>
+              </div>
+            </header>
+
+            <section class="settings-group">
+              <h2 class="group-title">外观</h2>
+              <div class="card">
+                <div class="row">
+                  <div class="row__main">
+                    <div class="row__label">主题</div>
+                    <div class="row__desc">跟随 Windows，或手动覆盖深浅色</div>
+                  </div>
+                  <div class="seg seg--sm seg--theme" id="themeSeg" role="group" aria-label="主题">
+                    <button data-theme-choice="system" aria-pressed="true">跟随系统</button>
+                    <button data-theme-choice="light" aria-pressed="false">浅色</button>
+                    <button data-theme-choice="dark" aria-pressed="false">深色</button>
+                  </div>
+                </div>
+                <button class="row row--switch" role="switch" aria-checked="true" data-setting="notifications">
+                  <span class="row__main"><span class="row__label">连接状态通知</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">连接</h2>
+              <div class="card">
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="autostart">
+                  <span class="row__main"><span class="row__label">开机启动</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+                <button class="row row--switch" role="switch" aria-checked="true" data-setting="autoReconnect">
+                  <span class="row__main"><span class="row__label">自动重连</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="connectOnLaunch">
+                  <span class="row__main"><span class="row__label">启动即连</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">安全</h2>
+              <div class="card">
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="killSwitch">
+                  <span class="row__main"><span class="row__label">Kill Switch</span><span class="row__desc">断开时移除物理默认路由，只保留 VPN 服务器主机路由</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+                <button class="row row--switch" role="switch" aria-checked="true" data-setting="dnsLeak">
+                  <span class="row__main"><span class="row__label">DNS 泄漏保护</span><span class="row__desc">连接时使用 --block-outside-dns</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="splitTunnel">
+                  <span class="row__main"><span class="row__label">分流隧道</span><span class="row__desc">忽略服务器推送的路由，只走 VPN 内部地址</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="ipv4Only">
+                  <span class="row__main"><span class="row__label">仅 IPv4</span><span class="row__desc">连接时使用 --block-ipv6</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">协议</h2>
+              <div class="card">
+                <div class="row">
+                  <div class="row__main"><div class="row__label">传输协议</div></div>
+                  <div class="seg seg--sm" id="protoSeg" role="group" aria-label="传输协议">
+                    <button data-proto="UDP" aria-pressed="true">UDP</button>
+                    <button data-proto="TCP" aria-pressed="false">TCP</button>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">端口</div></div>
+                  <div class="row__control"><input class="input input--port" id="portInput" type="number" min="1" max="65535" value="1194" aria-label="端口"></div>
+                </div>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">加密算法</div></div>
+                  <div class="row__control field">
+                    <span class="select-wrap">
+                      <select class="select" id="cipherSelect" aria-label="加密算法">
+                        <option>自动协商</option>
+                        <option>AES-256-GCM</option>
+                        <option>AES-128-GCM</option>
+                        <option>CHACHA20-POLY1305</option>
+                      </select>
+                      <span class="icon" aria-hidden="true">&#xE70D;</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">TLS 版本</div></div>
+                  <div class="row__control field">
+                    <span class="select-wrap">
+                      <select class="select" id="tlsSelect" aria-label="TLS 版本">
+                        <option>自动</option>
+                        <option>1.3</option>
+                        <option>1.2</option>
+                      </select>
+                      <span class="icon" aria-hidden="true">&#xE70D;</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">压缩</div></div>
+                  <div class="row__control field">
+                    <span class="select-wrap">
+                      <select class="select" id="compressSelect" aria-label="压缩">
+                        <option>关闭</option>
+                        <option>自适应</option>
+                      </select>
+                      <span class="icon" aria-hidden="true">&#xE70D;</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">账户</h2>
+              <div class="card">
+                <div class="row">
+                  <div class="row__main">
+                    <div class="row__label">凭据</div>
+                    <div class="row__desc">本机加密保存 · 连接时按需使用</div>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" id="manageCredsBtn">管理</button>
+                </div>
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="twoFactor">
+                  <span class="row__main"><span class="row__label">二次验证</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">高级</h2>
+              <div class="card">
+                <div class="row">
+                  <div class="row__main">
+                    <div class="row__label">服务状态</div>
+                    <div class="row__desc"><span class="status-inline"><span class="status-dot"></span>OpenVPN 服务运行中 · openvpnserv2</span></div>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" id="restartServiceBtn">重启</button>
+                </div>
+                <div class="row">
+                  <div class="row__main">
+                    <div class="row__label">适配器</div>
+                    <div class="row__desc">Wintun 0.14.1 · 正常</div>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" id="repairAdapterBtn">修复</button>
+                </div>
+                <div class="row">
+                  <div class="row__main">
+                    <div class="row__label">驱动</div>
+                    <div class="row__desc">重新安装 TAP / Wintun 适配器驱动</div>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" id="reinstallDriverBtn">重新安装</button>
+                </div>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">配置文件</div></div>
+                  <button class="btn btn--quiet btn--sm" id="openFolderBtn">打开文件夹</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="group-title">危险操作</h2>
+              <div class="card">
+                <button class="row row--danger" id="clearConfigsBtn">
+                  <span class="row__main">
+                    <span class="row__label">清除全部配置</span>
+                    <span class="row__desc">删除本机配置与已保存凭据</span>
+                  </span>
+                  <span class="icon" aria-hidden="true">&#xE76C;</span>
+                </button>
+                <button class="row row--danger" id="resetStackBtn">
+                  <span class="row__main">
+                    <span class="row__label">重置网络栈</span>
+                    <span class="row__desc">恢复 DNS 与路由表，网络会短暂中断</span>
+                  </span>
+                  <span class="icon" aria-hidden="true">&#xE76C;</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ------------------- page: logs ------------------- -->
+        <section class="page page--logs" id="page-logs" data-page="logs" aria-labelledby="logsTitle">
+          <div class="page__inner">
+            <header class="page-head">
+              <div>
+                <h1 class="page-title" id="logsTitle" tabindex="-1">日志</h1>
+                <p class="page-sub" id="logsSub">引擎输出 · 最多保留 500 行</p>
+              </div>
+              <div class="log-actions">
+                <button class="icon-btn" id="logThemeBtn" aria-label="深色反转区" aria-pressed="false" title="深色反转区">
+                  <span class="icon" aria-hidden="true">&#xE708;</span>
+                </button>
+                <button class="text-btn" id="copyLogBtn"><span class="icon" aria-hidden="true">&#xE8C8;</span><span>复制</span></button>
+                <button class="text-btn" id="exportLogBtn"><span class="icon" aria-hidden="true">&#xE896;</span><span>导出</span></button>
+                <button class="text-btn" id="clearLogBtn"><span class="icon" aria-hidden="true">&#xE894;</span><span>清空</span></button>
+              </div>
+            </header>
+
+            <div class="log-card" id="logCard" data-dark="false">
+              <div class="log-scroll" id="logScroll" tabindex="0" role="log" aria-label="连接日志" aria-live="polite">
+                <div id="logLines"></div>
+              </div>
+              <div class="log-empty" id="logEmpty" hidden>
+                <span class="icon" aria-hidden="true">&#xE8A5;</span>
+                <b>日志已清空</b>
+                <span>下一次连接会在这里写入引擎输出。</span>
+              </div>
+              <button class="log-latest" id="logLatest" hidden>
+                <span id="logLatestText">回到最新</span>
+                <span class="icon" aria-hidden="true">&#xE74B;</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- ======================= flyouts ======================= -->
+    <div class="flyout profile-menu" id="profileMenu" role="menu" aria-label="切换配置" hidden></div>
+    <div class="flyout" id="helpMenu" role="menu" aria-label="帮助" hidden>
+      <button class="menu-item" data-help="docs" role="menuitem"><span class="icon" aria-hidden="true">&#xE897;</span><span class="menu-item__text">帮助与文档</span></button>
+      <button class="menu-item" data-help="update" role="menuitem"><span class="icon" aria-hidden="true">&#xE895;</span><span class="menu-item__text">检查更新</span></button>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-help="about" role="menuitem"><span class="icon" aria-hidden="true">&#xE946;</span><span class="menu-item__text">关于 Lumen</span></button>
+    </div>
+    <div class="flyout flyout--proto" id="protoPopover" role="dialog" aria-label="协议详情" hidden></div>
+    <div class="flyout" id="ctxMenu" role="menu" aria-label="服务器操作" hidden></div>
+
+    <!-- ======================= dialog ======================= -->
+    <div class="overlay" id="overlay" hidden>
+      <div class="dialog" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></div>
+    </div>
+
+    <!-- ======================= toasts ======================= -->
+    <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <div class="sr-only" id="live" aria-live="polite"></div>
+    <div class="tip" id="tooltip" role="tooltip" hidden></div>
+  </div>
+
+  <!-- ======================= demo tray + console ======================= -->
+  <div class="tray-demo" id="trayDemo" hidden>
+    <span class="tray-demo__label">托盘（演示）</span>
+    <button class="tray-chip" id="trayChip" title="左键单击：连接 / 断开；右键：最近节点">
+      <span class="icon" id="trayIcon" aria-hidden="true">&#xEA18;</span>
+      <span id="trayText">Lumen · 已连接</span>
+    </button>
+    <button class="btn btn--secondary btn--sm" id="restoreBtn">恢复窗口</button>
+  </div>
+
+  <div class="flyout tray-menu" id="trayMenu" role="menu" aria-label="托盘菜单" hidden></div>
+
+  <div class="reviewbar" role="group" aria-label="原型控制台">
+    <span class="reviewbar__label">原型控制台</span>
+    <div class="seg seg--sm" id="demoTheme" role="group" aria-label="预览主题">
+      <button data-theme-choice="system" aria-pressed="true">系统</button>
+      <button data-theme-choice="light" aria-pressed="false">浅色</button>
+      <button data-theme-choice="dark" aria-pressed="false">深色</button>
+      <button data-theme-choice="hc" aria-pressed="false">高对比</button>
+    </div>
+    <span class="reviewbar__sep" aria-hidden="true"></span>
+    <div class="seg seg--sm" id="demoWidth" role="group" aria-label="预览宽度">
+      <button data-width="860" aria-pressed="false">860</button>
+      <button data-width="1000" aria-pressed="true">1000</button>
+      <button data-width="1400" aria-pressed="false">1400</button>
+    </div>
+    <span class="reviewbar__sep" aria-hidden="true"></span>
+    <label>状态
+      <select id="demoState">
+        <option value="disconnected">未连接</option>
+        <option value="connecting">正在连接</option>
+        <option value="connected">已连接</option>
+        <option value="reconnecting">重连中</option>
+        <option value="auth-failed">认证失败</option>
+        <option value="cert-expired">证书过期</option>
+        <option value="needs-admin">需要管理员权限</option>
+        <option value="adapter-error">适配器异常</option>
+        <option value="no-config">无配置</option>
+        <option value="offline">网络不可用</option>
+      </select>
+    </label>
+    <button class="text-btn" id="resetDemoBtn">重置</button>
+  </div>
+
+  <input type="file" id="fileInput" accept=".ovpn" multiple hidden>
+</div>
