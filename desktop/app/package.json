@@ -1,11 +1,15 @@
 {
   "name": "lumen",
   "productName": "Lumen",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Lumen — Windows OpenVPN client",
   "main": "main.js",
   "author": "Lumen",
   "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check main.js && node --check engine.js && node --check killswitch.js && node --check preload.js && node --check store.js && node --check profile-security.js && node --check log-manager.js && node --check network.js"
+  },
   "devDependencies": {
     "electron-builder": "^26.18.0"
   },
@@ -15,7 +19,8 @@
     "electronVersion": "45.6.1",
     "electronDist": "../electron",
     "npmRebuild": false,
-    "asar": false,
+    "asar": true,
+    "asarUnpack": ["resources/**/*"],
     "compression": "normal",
     "directories": {
       "output": "../release"
@@ -24,6 +29,10 @@
       "main.js",
       "engine.js",
       "killswitch.js",
+      "store.js",
+      "profile-security.js",
+      "log-manager.js",
+      "network.js",
       "preload.js",
       "package.json",
       "renderer/**/*",
@@ -39,6 +48,12 @@
     },
     "portable": {
       "artifactName": "Lumen ${version} Portable.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "lhbssu",
+      "repo": "Lumen",
+      "releaseType": "release"
     }
   }
 }

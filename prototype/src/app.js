@@ -78,6 +78,17 @@
     { id: "seattle-03", name: "Seattle-03", country: "美国", cc: "US", flag: "us", latency: 194, load: 66, fav: true, recent: 4, host: "us-sea-03.lumen.net", port: 1194 },
   ];
 
+  function migrateFavoriteMeta() {
+    if (!nativeMode || prefs.nativeMetaMigrated || !native.updateProfileMeta) return;
+    const favorites = new Set(prefs.favorites || []);
+    servers.forEach((server) => {
+      if (!favorites.has(server.id)) return;
+      native.updateProfileMeta({ id: server.id, favorite: true }).catch(() => {});
+    });
+    prefs.nativeMetaMigrated = true;
+    savePrefs();
+  }
+
   function normalizeProfile(profile) {
     return Object.assign({
       country: "本地配置",
@@ -128,6 +139,7 @@
     width: 1000,
     page: "connect",
     closeHintSeen: false,
+    nativeMetaMigrated: false,
     defaultId: "tokyo-01",
     settings,
     protocol,
@@ -203,6 +215,7 @@
     if (typeof loaded.protocolDirty === "boolean") protocolDirty = loaded.protocolDirty;
     if (typeof loaded.protocolProfileId === "string") protocolProfileId = loaded.protocolProfileId;
     prefs.closeHintSeen = !!loaded.closeHintSeen;
+    prefs.nativeMetaMigrated = !!loaded.nativeMetaMigrated;
     if (typeof loaded.defaultId === "string") prefs.defaultId = loaded.defaultId;
     if (Array.isArray(loaded.favorites)) prefs.favorites = loaded.favorites.slice();
     if (Array.isArray(loaded.recentOrder)) prefs.recentOrder = loaded.recentOrder.slice();
@@ -212,9 +225,14 @@
     const favorites = new Set(prefs.favorites || []);
     const recentOrder = Array.isArray(prefs.recentOrder) ? prefs.recentOrder : [];
     servers.forEach((server) => {
-      server.fav = favorites.has(server.id) || !!server.fav;
+      // profile-meta.json is the source of truth once it has data. Old
+      // localStorage values are still merged so upgrades do not lose favorites.
+      if (favorites.has(server.id)) server.fav = true;
       const rank = recentOrder.indexOf(server.id);
-      if (rank >= 0) server.recent = rank;
+      if (rank >= 0 && server.recentAt == null) {
+        server.recent = rank;
+        server.recentAt = Date.now() - rank * 1000;
+      }
     });
   }
 
@@ -372,11 +390,13 @@
           protocolDirty = false;
         }
         if (!protocolDirty) {
-          protocol.transport = (server.proto || "UDP").toUpperCase();
-          protocol.port = server.port || 1194;
-          protocol.cipher = server.cipher || "自动协商";
-          protocol.tls = server.tls || "自动";
-          protocol.compress = server.compress || "关闭";
+          const saved = server.overrides || {};
+          protocol.transport = saved.transport || (server.proto || "UDP").toUpperCase();
+          protocol.port = saved.port || server.port || 1194;
+          protocol.cipher = saved.cipher || server.cipher || "自动协商";
+          protocol.tls = saved.tls || server.tls || "自动";
+          protocol.compress = saved.compress || server.compress || "关闭";
+          protocolDirty = Object.keys(saved).length > 0;
         }
       }
       $("#profileName").textContent = server.name;
@@ -463,7 +483,9 @@
     if (protocol.compress !== (server.compress || "关闭")) {
       overrides.compress = protocol.compress;
     }
-    return Object.keys(overrides).length ? overrides : null;
+    // An empty object is intentional when the user reverted edits: it clears
+    // formerly saved per-profile overrides instead of re-applying them.
+    return protocolDirty ? overrides : null;
   }
 
   /* ------------------------- connection UI ------------------------- */
@@ -851,7 +873,20 @@
       sessionFlags = { dnsLeak: settings.dnsLeak, ipv4Only: settings.ipv4Only, splitTunnel: settings.splitTunnel };
       setState("connecting");
       addLog("INFO", "engine", `Starting OpenVPN for ${server.name}`);
-      native.connect(server.id, null, currentProtocolOverrides()).catch((err) => {
+      const sentOverrides = currentProtocolOverrides();
+      native.connect(server.id, null, sentOverrides).then(async (result) => {
+        if (result && result.ok) {
+          server.overrides = sentOverrides && Object.keys(sentOverrides).length ? sentOverrides : null;
+        }
+        if (result && result.requiresConfirmation) {
+          const confirmed = await confirmProfileSecurity(result);
+          if (confirmed) beginConnect();
+          else setState("disconnected");
+        } else if (result && result.ok === false) {
+          nativeError = result.message || "连接请求失败。";
+          setState(result.state && STATUS[result.state] ? result.state : "disconnected");
+        }
+      }).catch((err) => {
         nativeError = (err && err.message) || String(err);
         setState("needs-admin");
       });
@@ -954,7 +989,7 @@
     if (!nativeMode) return;
     if (latencyTimer) clearTimeout(latencyTimer);
     latencyTimer = setTimeout(() => {
-      const items = servers.filter((s) => s.host && s.host !== "—").map((s) => ({ id: s.id, host: s.host }));
+      const items = servers.filter((s) => s.host && s.host !== "—").map((s) => ({ id: s.id }));
       if (!items.length || !native.measureLatency) return;
       native.measureLatency(items).then((map) => {
         if (!map) return;
@@ -993,7 +1028,8 @@
       list = list.filter((s) => `${s.name} ${s.country} ${s.cc}`.toLowerCase().includes(q));
     }
     if (filter === "recent") {
-      list.sort((a, b) => (a.recent == null ? 999 : a.recent) - (b.recent == null ? 999 : b.recent));
+      if (nativeMode) list.sort((a, b) => (Number(b.recentAt) || 0) - (Number(a.recentAt) || 0));
+      else list.sort((a, b) => (a.recent == null ? 999 : a.recent) - (b.recent == null ? 999 : b.recent));
     } else {
       list.sort((a, b) => (a.latency == null ? 9999 : a.latency) - (b.latency == null ? 9999 : b.latency));
     }
@@ -1132,6 +1168,7 @@
     renderServers();
     renderProfileMenu();
     savePrefs();
+    if (nativeMode && native.updateProfileMeta) native.updateProfileMeta({ id, favorite: server.fav });
   }
 
   function setDefault(id) {
@@ -1156,6 +1193,7 @@
     if (!server) return;
     activeId = id;
     server.recent = 0;
+    server.recentAt = Date.now();
     currentServer().recent = 0;
     servers.forEach((s) => {
       if (s.id !== id && s.recent != null) s.recent += 1;
@@ -1262,7 +1300,19 @@
                 clearConnectTimers();
                 resetSession();
                 setState("connecting");
-                native.connect(server.id, credentials, currentProtocolOverrides()).catch((err) => {
+                const sentOverrides = currentProtocolOverrides();
+                native.connect(server.id, credentials, sentOverrides).then(async (result) => {
+                  if (result && result.ok) {
+                    server.overrides = sentOverrides && Object.keys(sentOverrides).length ? sentOverrides : null;
+                  }
+                  if (result && result.requiresConfirmation) {
+                    if (await confirmProfileSecurity(result)) beginConnect();
+                    else setState("disconnected");
+                  } else if (result && result.ok === false) {
+                    nativeError = result.message || "连接请求失败。";
+                    setState(result.state && STATUS[result.state] ? result.state : "disconnected");
+                  }
+                }).catch((err) => {
                   nativeError = (err && err.message) || String(err);
                   setState("needs-admin");
                 });
@@ -1528,7 +1578,7 @@
       body: `
         <p>Windows 桌面 OpenVPN 客户端。界面按 Fluent 控件习惯构建，信息层级借鉴 Apple HIG 的克制。</p>
         <dl class="dialog__meta">
-          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.6.0"} (build 700)</dd></div>
+          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.0"} (build 700)</dd></div>
           <div><dt>引擎</dt><dd>${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}</dd></div>
           <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
           <div><dt>当前配置</dt><dd>${server ? esc(server.name) : "none"}</dd></div>
@@ -1540,7 +1590,7 @@
           label: "复制诊断信息",
           kind: "secondary",
           action: () => {
-            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.6.0"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
+            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.0"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
             copyText(text, "诊断信息已复制", "已复制到剪贴板。");
             return true;
           },
@@ -1721,7 +1771,7 @@
     if (!nativeMode) return;
     const recent = servers
       .filter((s) => s.recent != null)
-      .sort((a, b) => a.recent - b.recent)
+      .sort((a, b) => (Number(b.recentAt) || 0) - (Number(a.recentAt) || 0))
       .slice(0, 3)
       .map((s) => ({ id: s.id, name: s.name, latency: s.latency }));
     native.updateTray({
@@ -1761,23 +1811,67 @@
     showToast("导入完成，部分附件缺失", "缺失的证书/密钥文件不会被静默替换；详情见日志。", "warning");
   }
 
+  function confirmProfileSecurity(request) {
+    if (!native || !request || !request.token) return Promise.resolve(null);
+    const items = Array.isArray(request.dangerous) ? request.dangerous : [];
+    return new Promise((resolve) => {
+      openDialog({
+        title: "配置包含可执行内容",
+        wide: true,
+        body: `
+          <p>这些配置包含脚本、插件或外部管理指令。Lumen 以管理员权限运行 OpenVPN，执行不受信任的配置可能控制整台电脑。</p>
+          <div class="dialog__meta">${items.map((item) => `<p><b>${esc(item.name || "配置")}</b><br><span class="mono">${esc(((item.security && item.security.directives) || []).join(", "))}</span></p>`).join("")}</div>
+          <p class="dialog__note">只继续信任来源明确的配置。确认与文件内容绑定，文件改变后会再次询问。</p>`,
+        actions: [
+          { label: "取消", kind: "secondary", action: () => { resolve(null); return true; } },
+          {
+            label: "信任并继续", kind: "danger",
+            action: () => {
+              native.confirmProfileSecurity(request.token).then((result) => {
+                if (result && result.error) {
+                  showToast("确认失败", result.error, "error");
+                  resolve(null);
+                  return;
+                }
+                resolve(result && result.ok !== false && !result.requiresConfirmation ? result : null);
+              }).catch(() => resolve(null));
+              return true;
+            },
+          },
+        ],
+        onDismiss: () => resolve(null),
+      });
+    });
+  }
+
+  async function finishNativeImport(result) {
+    if (result && result.requiresConfirmation) {
+      const confirmed = await confirmProfileSecurity(result);
+      if (confirmed && Array.isArray(confirmed.profiles)) {
+        syncNativeProfiles(confirmed.profiles);
+        setPage("servers", { focus: false });
+        if (confirmed.imported && confirmed.imported.length) {
+          showToast("已导入", `${confirmed.imported.length} 个配置`, "success");
+        }
+        reportMissingAttachments(confirmed.missing);
+      }
+      return;
+    }
+    if (result && result.error) {
+      showToast("导入失败", result.error, "error");
+      return;
+    }
+    if (result && Array.isArray(result.profiles)) {
+      syncNativeProfiles(result.profiles);
+      setPage("servers", { focus: false });
+      if (result.imported && result.imported.length) showToast("已导入", `${result.imported.length} 个配置`, "success");
+      reportMissingAttachments(result.missing);
+    }
+  }
+
   function triggerImport(mode) {
     if (nativeMode) {
-      native.importProfiles(mode || "").then((result) => {
-        if (result && result.canceled) return;
-        if (result && result.error) {
-          showToast("导入失败", result.error, "error");
-          return;
-        }
-        if (result && Array.isArray(result.profiles)) {
-          syncNativeProfiles(result.profiles);
-          setPage("servers", { focus: false });
-          if (result.imported && result.imported.length) {
-            showToast("已导入", `${result.imported.length} 个配置`, "success");
-          }
-          reportMissingAttachments(result.missing);
-        }
-      }).catch((err) => showToast("导入失败", String(err.message || err), "error"));
+      native.importProfiles(mode || "").then(finishNativeImport).catch((err) => showToast("导入失败", String(err.message || err), "error"));
       return;
     }
     importMode = mode || "";
@@ -1836,18 +1930,7 @@
 
   function migrateFromOpenVpn() {
     if (nativeMode) {
-      native.migrateProfiles().then((result) => {
-        if (result && result.error) {
-          showToast("迁移失败", result.error, "error");
-          return;
-        }
-        if (result && Array.isArray(result.profiles)) {
-          syncNativeProfiles(result.profiles);
-          setPage("servers", { focus: false });
-          showToast("迁移完成", result.imported && result.imported.length ? `${result.imported.length} 个新配置` : "没有发现新的 .ovpn", "success");
-          reportMissingAttachments(result.missing);
-        }
-      }).catch((err) => showToast("迁移失败", String(err.message || err), "error"));
+      native.migrateProfiles().then(finishNativeImport).catch((err) => showToast("迁移失败", String(err.message || err), "error"));
       return;
     }
     const hadServers = servers.length > 0;
@@ -1962,6 +2045,12 @@
   }
 
   function exportLogs() {
+    if (nativeMode && native.exportDiagnostics) {
+      native.exportDiagnostics().then((result) => {
+        if (result && result.ok) showToast("诊断日志已导出", "敏感字段已脱敏。", "success");
+      }).catch((err) => showToast("导出失败", String(err.message || err), "error"));
+      return;
+    }
     const text = logsToText();
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1983,7 +2072,8 @@
     logFollow = true;
     logUnread = 0;
     updateLogSub();
-    showToast("日志已清空", "下一次连接会重新写入。", "success");
+    if (nativeMode && native.cleanupLogs) native.cleanupLogs().catch(() => {});
+    showToast("日志已清空", "当前视图已清空；新的引擎日志仍会继续显示。", "success");
   }
 
   /* ---------------------------- clipboard -------------------------- */
@@ -2322,16 +2412,18 @@
       if (payload.message) nativeError = payload.message;
       else if (!["auth-failed", "cert-expired", "needs-admin", "adapter-error", "offline"].includes(next)) nativeError = "";
       if (payload.localIp) nativeLocalIp = payload.localIp;
-      if (next === "connected") nativeLastBytes = { rx: 0, tx: 0, at: Date.now() };
+      if (next === "connected") {
+        nativeLastBytes = { rx: 0, tx: 0, at: Date.now() };
+        if (native.recordConnected) native.recordConnected(nativeProfileId || activeId);
+      }
       setState(next);
-      if (["needs-admin", "adapter-error", "offline"].includes(next) && native.killSwitchStatus) {
+      if (native.killSwitchStatus && ["connected", "disconnected", "needs-admin", "adapter-error", "offline"].includes(next)) {
         native.killSwitchStatus().then((ks) => {
-          if (ks && !ks.locked && settings.killSwitch) {
-            settings.killSwitch = false;
-            syncSettings();
-            savePrefs();
-            showToast("Kill Switch 已解除", "路由锁定未能保持，默认路由已恢复。", "warning");
-          }
+          if (!ks) return;
+          const routeError = ks.restoreFailed || ks.watcherError || ks.markerError;
+          if (routeError) setKillSwitchAlert("路由保护异常，请检查 Kill Switch 状态");
+          else if (settings.killSwitch && ks.locked) setKillSwitchAlert("");
+          syncSettings();
         }).catch(() => {});
       }
       if (prev !== next && settings.notifications) {
@@ -2548,7 +2640,7 @@
       if (!item) return;
       hideFlyouts();
       if (item.dataset.help === "docs") openHelpDialog();
-      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.6.0 · build 700", "success");
+      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.0 · build 700", "success");
       if (item.dataset.help === "about") openAboutDialog();
     });
 
@@ -3117,6 +3209,7 @@
   loadPrefs();
   if (nativeMode) {
     applySavedProfileMeta();
+    migrateFavoriteMeta();
     if (nativeInit.settings) {
       if (typeof nativeInit.settings.notifications === "boolean") settings.notifications = nativeInit.settings.notifications;
       if (typeof nativeInit.settings.autostart === "boolean") settings.autostart = nativeInit.settings.autostart;

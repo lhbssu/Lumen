@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop/app
+      - run: npm test
+        working-directory: desktop/app
+      - run: npm run check
+        working-directory: desktop/app
+      - run: node --check prototype/src/app.js
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
+      # Electron bundles its own runtime; the only npm dependency is the
+      # build-time electron-builder. Audit shipped dependencies, not dev tooling.
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: desktop/app

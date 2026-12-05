@@ -2,15 +2,19 @@
 
 const {
   app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage,
-  nativeTheme, Notification, shell, screen, safeStorage,
+  nativeTheme, Notification, shell, safeStorage,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const { spawn, spawnSync } = require("child_process");
-const { Engine, classifyText, readTail } = require("./engine");
+const { Engine, readTail } = require("./engine");
 const { KillSwitch } = require("./killswitch");
+const { JsonStore, atomicWriteJson, validateSettings } = require("./store");
+const { scanProfileSecurity } = require("./profile-security");
+const { redactLog, cleanupLogs } = require("./log-manager");
+const { findVpnInterface } = require("./network");
 
 app.setName("Lumen");
 const WIN11 = Number((os.release().split(".")[2] || 0)) >= 22000;
@@ -22,7 +26,7 @@ const PROFILE_DIR = path.join(APP_DATA, "profiles");
 const LOG_DIR = path.join(APP_DATA, "logs");
 const SETTINGS_FILE = path.join(APP_DATA, "settings.json");
 const CREDENTIALS_FILE = path.join(APP_DATA, "credentials.json");
-const PID_FILE = path.join(APP_DATA, "engine.pid");
+const PROFILE_META_FILE = path.join(APP_DATA, "profile-meta.json");
 fs.mkdirSync(PROFILE_DIR, { recursive: true });
 fs.mkdirSync(LOG_DIR, { recursive: true });
 app.setPath("userData", path.join(APP_DATA, "chromium"));
@@ -41,6 +45,22 @@ const DEFAULT_SETTINGS = {
   autoReconnect: true,
   window: { width: 1000, height: 700 },
 };
+const settingsStore = new JsonStore(SETTINGS_FILE, DEFAULT_SETTINGS, validateSettings);
+const profileMetaStore = new JsonStore(PROFILE_META_FILE, { profiles: {} }, (raw) => {
+  const result = { profiles: {} };
+  const profiles = raw && raw.profiles && typeof raw.profiles === "object" ? raw.profiles : {};
+  Object.keys(profiles).slice(0, 2000).forEach((id) => {
+    const entry = profiles[id];
+    if (!entry || typeof entry !== "object") return;
+    const clean = {};
+    if (typeof entry.favorite === "boolean") clean.favorite = entry.favorite;
+    if (Number.isFinite(Number(entry.lastConnectedAt))) clean.lastConnectedAt = Number(entry.lastConnectedAt);
+    if (entry.overrides && typeof entry.overrides === "object") clean.overrides = entry.overrides;
+    if (entry.security && typeof entry.security === "object") clean.security = entry.security;
+    result.profiles[id] = clean;
+  });
+  return result;
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -55,29 +75,90 @@ let engine = null;
 let killSwitch = new KillSwitch({ rootDir: APP_DATA });
 let killSwitchRestored = false;
 let killSwitchAlert = "";
-let settings = loadSettings();
+let settings = settingsStore.load();
+let profileMeta = profileMetaStore.load();
 let lastTray = { state: "disconnected", label: "未连接", recent: [] };
 let lastWindowState = "disconnected";
 let authWindowShown = false;
+let engineOperation = Promise.resolve();
+const pendingImports = new Map();
 
-function loadSettings() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
-    return Object.assign({}, DEFAULT_SETTINGS, raw, {
-      window: Object.assign({}, DEFAULT_SETTINGS.window, raw.window || {}),
-    });
-  } catch (err) {
-    return Object.assign({}, DEFAULT_SETTINGS);
-  }
+function securityDigest(file) {
+  try { return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"); } catch (err) { return ""; }
+}
+
+function dangerousSources(paths) {
+  const result = [];
+  (paths || []).forEach((file) => {
+    try {
+      const security = scanProfileSecurity(fs.readFileSync(file, "utf8"));
+      if (security.dangerous) result.push({ file, name: path.basename(file), security });
+    } catch (err) {}
+  });
+  return result;
+}
+
+function saveImportRequest(paths) {
+  const dangerous = dangerousSources(paths);
+  if (!dangerous.length) return null;
+  const token = crypto.randomBytes(24).toString("hex");
+  pendingImports.set(token, { paths: paths.slice(), expires: Date.now() + 10 * 60 * 1000 });
+  for (const [key, request] of pendingImports) if (request.expires < Date.now()) pendingImports.delete(key);
+  return { requiresConfirmation: true, token, dangerous };
+}
+
+function confirmedImportPaths(token) {
+  const request = pendingImports.get(token);
+  if (!request || request.expires < Date.now()) return null;
+  pendingImports.delete(token);
+  return request.paths;
+}
+
+function serializeEngineOperation(fn) {
+  const next = engineOperation.then(fn, fn);
+  engineOperation = next.then(() => {}, () => {});
+  return next;
 }
 
 function saveSettings(patch) {
-  if (patch) settings = Object.assign({}, settings, patch);
   try {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), "utf8");
+    settings = settingsStore.update(patch || {});
   } catch (err) {
     console.error("settings write failed", err);
   }
+}
+
+function saveProfileMeta() {
+  try {
+    profileMeta = profileMetaStore.update(profileMeta);
+  } catch (err) {
+    console.error("profile metadata write failed", err);
+  }
+}
+
+function getProfileOverrides(id) {
+  const entry = profileMeta.profiles[id];
+  return entry && entry.overrides ? entry.overrides : null;
+}
+
+function profileHosts(profile) {
+  const remotes = profile && Array.isArray(profile.remotes) ? profile.remotes.map((remote) => remote.host).filter(Boolean) : [];
+  const hosts = remotes.length ? remotes : [profile && profile.host].filter(Boolean);
+  return Array.from(new Set(hosts.filter((host) => host && host !== "—")));
+}
+
+function sameHostSet(left, right) {
+  const a = Array.from(new Set((left || []).map((host) => String(host).toLowerCase()))).sort();
+  const b = Array.from(new Set((right || []).map((host) => String(host).toLowerCase()))).sort();
+  return a.length === b.length && a.every((host, index) => host === b[index]);
+}
+
+function recordConnectedProfile(id) {
+  if (!id) return;
+  const entry = profileMeta.profiles[id] || {};
+  entry.lastConnectedAt = Date.now();
+  profileMeta.profiles[id] = entry;
+  saveProfileMeta();
 }
 
 function readCredentialMap() {
@@ -97,7 +178,7 @@ function writeCredentialMap(map) {
   try {
     if (!safeStorage.isEncryptionAvailable()) return false;
     const encrypted = safeStorage.encryptString(JSON.stringify(map));
-    fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify({ data: encrypted.toString("base64") }), "utf8");
+    atomicWriteJson(CREDENTIALS_FILE, { data: encrypted.toString("base64") });
     return true;
   } catch (err) {
     return false;
@@ -114,7 +195,7 @@ function saveCredential(id, username, password) {
 function getCredential(id) {
   if (!id) return null;
   const entry = readCredentialMap()[id];
-  return entry && entry.username ? entry : null;
+  return entry && (typeof entry.username === "string" || typeof entry.password === "string") ? entry : null;
 }
 
 function deleteCredentials(ids) {
@@ -146,7 +227,7 @@ function applyAutostart() {
 }
 
 function bundledOpenVpnPath() {
-  return path.join(__dirname, "resources", "openvpn", "bin", "openvpn.exe");
+  return path.join(__dirname.replace(`${path.sep}app.asar`, `${path.sep}app.asar.unpacked`), "resources", "openvpn", "bin", "openvpn.exe");
 }
 
 function findOpenVpn() {
@@ -169,17 +250,8 @@ function findOpenVpn() {
   return "";
 }
 
-function isElevated() {
-  try {
-    const out = spawnSync("net", ["session"], { windowsHide: true });
-    return out.status === 0;
-  } catch (err) {
-    return false;
-  }
-}
-
 function bundledEngineDir() {
-  return path.join(__dirname, "resources", "openvpn");
+  return path.join(__dirname.replace(`${path.sep}app.asar`, `${path.sep}app.asar.unpacked`), "resources", "openvpn");
 }
 
 function tapctlPath() {
@@ -373,7 +445,7 @@ function createRuntimeConfig(profile, rawOverrides) {
 
 async function repairRuntime(options) {
   const opts = options || {};
-  if (!isElevated()) return { ok: false, message: "需要管理员权限。", log: [] };
+  if (!(await isElevatedAsync())) return { ok: false, message: "需要管理员权限。", log: [] };
   const log = [];
   if (opts.installDrivers !== false) {
     const taps = [
@@ -412,19 +484,6 @@ async function repairRuntime(options) {
   return { ok: adapters.length > 0, adapters: adapters.length, message: adapters.length ? "" : "没有创建可用的 TUN/TAP 适配器。", log };
 }
 
-function engineVersion() {
-  try {
-    const exe = findOpenVpn();
-    if (!exe) return "OpenVPN 未安装";
-    const out = spawnSync(exe, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-    const line = String(out.stdout || "").split(/\r?\n/).find((l) => /OpenVPN\s+[\d.]+/i.test(l));
-    const match = line && line.match(/OpenVPN\s+[\d.]+/i);
-    return match ? match[0] : "OpenVPN";
-  } catch (err) {
-    return "OpenVPN";
-  }
-}
-
 async function engineVersionAsync() {
   const exe = findOpenVpn();
   if (!exe) return "OpenVPN 未安装";
@@ -454,29 +513,6 @@ async function adapterCountAsync() {
   return String(r.out || "").split(/\r?\n/).filter((line) => /TAP|Wintun|ovpn-dco/i.test(line)).length;
 }
 
-function serviceStatus() {
-  try {
-    const out = spawnSync("powershell.exe", [
-      "-NoProfile", "-Command",
-      "(Get-Service OpenVPNService -ErrorAction SilentlyContinue).Status",
-    ], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-    return String(out.stdout || "").trim() === "Running";
-  } catch (err) {
-    return false;
-  }
-}
-
-function adapterCount() {
-  try {
-    const tapctl = tapctlPath();
-    if (!tapctl) return 0;
-    const out = spawnSync(tapctl, ["list"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-    return String(out.stdout || "").split(/\r?\n/).filter((line) => /TAP|Wintun|ovpn-dco/i.test(line)).length;
-  } catch (err) {
-    return 0;
-  }
-}
-
 function profileSignature(file) {
   try {
     return crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex");
@@ -495,23 +531,35 @@ function parseProfile(file) {
   const lines = text.split(/\r?\n/);
   let inline = "";
   const values = [];
+  const remoteRows = [];
   for (const raw of lines) {
     const line = raw.trim();
     const open = line.match(/^<([a-zA-Z0-9_-]+)>$/);
     if (open) { inline = open[1]; continue; }
     if (line.match(/^<\/[a-zA-Z0-9_-]+>$/)) { inline = ""; continue; }
-    if (inline) continue;
+    if (inline && inline.toLowerCase() !== "connection") continue;
     if (!line || line.startsWith("#") || line.startsWith(";")) continue;
     const clean = line.replace(/\s+#.*$/, "").trim();
     if (!clean) continue;
-    values.push(clean.split(/\s+/));
+    const row = clean.match(/^(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+(.*))?$/) || [];
+    const directive = row[1] || row[2] || row[3] || "";
+    const rest = row[4] || "";
+    const tokens = rest.match(/"[^"]*"|'[^']*'|\S+/g) || [];
+    const parsed = [directive].concat(tokens.map((token) => token.replace(/^(['"])(.*)\1$/, "$2")));
+    values.push(parsed);
+    if (directive.toLowerCase() === "remote") remoteRows.push(parsed);
   }
   const first = (key) => {
     const row = values.find((v) => v[0].toLowerCase() === key);
     return row ? row.slice(1) : null;
   };
-  const remote = first("remote") || [];
-  const host = (remote[0] || "").replace(/^"|"$/g, "");
+  const remote = remoteRows[0] ? remoteRows[0].slice(1) : (first("remote") || []);
+  const host = remote[0] || "";
+  const remotes = remoteRows.map((row) => ({
+    host: row[1] || "",
+    port: Number(row[2]) || Number((first("port") || [])[0]) || 1194,
+    proto: String(row[3] || (first("proto") || [])[0] || "udp").toUpperCase(),
+  })).filter((item) => item.host);
   const remotePort = Number(remote[1]) || Number((first("port") || [])[0]) || 1194;
   const proto = (remote[2] || (first("proto") || [])[0] || "udp").toUpperCase();
   const dataCiphers = ((first("data-ciphers") || [])[0] || "").split(":");
@@ -531,6 +579,8 @@ function parseProfile(file) {
     cc: "OVPN",
     flag: "generic",
     host: host || "—",
+    remotes,
+    security: scanProfileSecurity(text),
     port: remotePort,
     proto,
     cipher,
@@ -570,6 +620,13 @@ function listProfiles() {
     seen.add(profile.id);
     list.push(profile);
   }
+  list.forEach((profile) => {
+    const meta = profileMeta.profiles[profile.id] || {};
+    profile.fav = !!meta.favorite;
+    profile.recentAt = Number(meta.lastConnectedAt) || null;
+    profile.recent = profile.recentAt ? -profile.recentAt : null;
+    profile.overrides = getProfileOverrides(profile.id);
+  });
   list.sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN"));
   if (settings.defaultId && !list.some((p) => p.id === settings.defaultId)) {
     settings.defaultId = list[0] ? list[0].id : null;
@@ -686,11 +743,24 @@ function importSources(paths) {
   return { profiles: listProfiles(), imported: imported.map((p) => parseProfile(p)).filter(Boolean), missing };
 }
 
-function importPaths(paths) {
-  return importSources(paths);
+function importPaths(paths, token) {
+  const requested = token ? confirmedImportPaths(token) : paths;
+  if (token && !requested) return { ok: false, error: "安全确认已过期，请重新导入配置。" };
+  if (!token) {
+    const confirmation = saveImportRequest(paths);
+    if (confirmation) return confirmation;
+  }
+  const result = importSources(requested);
+  result.imported.forEach((profile) => {
+    const entry = profileMeta.profiles[profile.id] || {};
+    entry.security = { acknowledged: true, digest: securityDigest(profile.configPath), at: Date.now() };
+    profileMeta.profiles[profile.id] = entry;
+  });
+  if (result.imported.length) saveProfileMeta();
+  return result;
 }
 
-async function migrateProfiles() {
+async function migrateProfiles(token) {
   const dirs = [
     "C:\\Program Files\\OpenVPN\\config",
     "C:\\Program Files\\OpenVPN\\config-auto",
@@ -703,7 +773,11 @@ async function migrateProfiles() {
     try { files = fs.readdirSync(dir).filter((f) => /\.ovpn$/i.test(f)); } catch (err) { continue; }
     for (const file of files) sources.push(path.join(dir, file));
   }
-  return importSources(sources);
+  if (!token) {
+    const confirmation = saveImportRequest(sources);
+    if (confirmation) return confirmation;
+  }
+  return importPaths(token ? token : sources, token || undefined);
 }
 
 function deleteProfiles(ids) {
@@ -726,6 +800,8 @@ function deleteProfiles(ids) {
     settings.defaultId = null;
     saveSettings();
   }
+  set.forEach((id) => { delete profileMeta.profiles[id]; });
+  saveProfileMeta();
   return listProfiles();
 }
 
@@ -741,6 +817,8 @@ function deleteAllProfiles() {
   settings.defaultId = null;
   saveSettings();
   deleteCredentials(null);
+  profileMeta.profiles = {};
+  saveProfileMeta();
   return [];
 }
 
@@ -856,6 +934,9 @@ function broadcastKillSwitchState() {
       alert: killSwitchAlert,
       restoreFailed: !!killSwitch.restoreFailed,
       locked: !!killSwitch.locked,
+      enabled: !!settings.killSwitch,
+      watcherError: killSwitch.watcherError,
+      lastError: killSwitch.lastError,
     });
   }
 }
@@ -879,15 +960,23 @@ function createTray() {
   tray.on("double-click", showWindow);
 }
 
-async function quitApp() {
-  if (quitting) return;
+let shutdownPromise = null;
+let shutdownComplete = false;
+
+function quitApp() {
+  if (shutdownPromise) return shutdownPromise;
   quitting = true;
-  try { if (win && !win.isDestroyed()) saveWindowBounds(); } catch (err) {}
-  try { if (engine) await engine.disconnect(); } catch (err) {}
-  try { if (killSwitch) await killSwitch.unlock(); } catch (err) {}
-  try { if (tray) tray.destroy(); } catch (err) {}
-  if (win && !win.isDestroyed()) win.destroy();
-  app.quit();
+  shutdownPromise = (async () => {
+    try { if (win && !win.isDestroyed()) saveWindowBounds(); } catch (err) {}
+    try { if (engine) await engine.disconnect(); } catch (err) { console.error("engine shutdown failed", err); }
+    try { if (killSwitch) await killSwitch.unlock(); } catch (err) { console.error("route shutdown failed", err); }
+  })().finally(() => {
+    shutdownComplete = true;
+    try { if (tray) tray.destroy(); } catch (err) {}
+    if (win && !win.isDestroyed()) win.destroy();
+    app.exit(0);
+  });
+  return shutdownPromise;
 }
 
 function saveWindowBounds() {
@@ -936,6 +1025,31 @@ async function diagnoseLayout(file) {
   } catch (err) {
     fs.writeFileSync(file, String(err), "utf8");
   }
+  quitApp();
+}
+
+async function runUiSmokeTest(file) {
+  const result = { ok: false, checks: [] };
+  try {
+    await sleep(800);
+    const initial = await win.webContents.executeJavaScript(`({
+      title: document.title,
+      native: document.documentElement.classList.contains('native'),
+      state: document.querySelector('#app').dataset.state,
+      scripts: [...document.scripts].map(s => s.src),
+      hasNativeBridge: !!window.lumenNative
+    })`, true);
+    result.initial = initial;
+    result.checks.push({ name: "renderer", ok: initial.native && initial.hasNativeBridge && initial.scripts.every((src) => src.startsWith("file:")) });
+    await win.webContents.executeJavaScript(`document.querySelector('.nav__item[data-page="settings"]')?.click(); true`, true);
+    await sleep(100);
+    result.settings = await win.webContents.executeJavaScript(`document.querySelector('#app').dataset.page`, true);
+    result.checks.push({ name: "navigation", ok: result.settings === "settings" });
+    result.ok = result.checks.every((check) => check.ok);
+  } catch (err) {
+    result.error = String(err.stack || err);
+  }
+  fs.writeFileSync(file, JSON.stringify(result, null, 2), "utf8");
   quitApp();
 }
 
@@ -1074,7 +1188,11 @@ function createWindow() {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith("file://") && url.split(/[?#]/)[0].endsWith("/renderer/index.html")) return;
+    try {
+      const current = new URL(win.webContents.getURL());
+      const target = new URL(url);
+      if (current.protocol === "file:" && target.protocol === "file:" && current.pathname === target.pathname) return;
+    } catch (err) {}
     event.preventDefault();
     if (/^https?:/i.test(url)) shell.openExternal(url);
   });
@@ -1090,9 +1208,10 @@ function createWindow() {
   win.webContents.on("did-finish-load", () => {
     updateOverlay();
     if (win && !win.isDestroyed()) win.webContents.send("app:loaded");
-    if (process.env.LUMEN_TEST_AUTO === "1") runAutoTest();
-    if (process.env.LUMEN_CAPTURE) captureForReview(process.env.LUMEN_CAPTURE);
-    if (process.env.LUMEN_DIAG) diagnoseLayout(process.env.LUMEN_DIAG);
+    if (!app.isPackaged && process.env.LUMEN_TEST_AUTO === "1") runAutoTest();
+    if (!app.isPackaged && process.env.LUMEN_CAPTURE) captureForReview(process.env.LUMEN_CAPTURE);
+    if (!app.isPackaged && process.env.LUMEN_DIAG) diagnoseLayout(process.env.LUMEN_DIAG);
+    if (!app.isPackaged && process.env.LUMEN_UI_SMOKE) runUiSmokeTest(process.env.LUMEN_UI_SMOKE);
   });
 }
 
@@ -1121,11 +1240,25 @@ function setupEngine() {
   });
   engine.on("state", (payload) => {
     lastWindowState = payload.state;
+    if (payload.state === "connected" && payload.localIp && killSwitch.locked) {
+      findVpnInterface(payload.localIp).then((adapter) => {
+        if (engine && engine.connected && engine.localIp === payload.localIp) {
+          killSwitch.setTrustedVpnInterface(adapter.ifIndex, adapter.alias);
+        }
+      }).catch((err) => {
+        killSwitch.watcherError = { message: err.message, operation: "identify-vpn-interface", at: new Date().toISOString() };
+        broadcastKillSwitchState();
+      });
+    } else if (["disconnected", "reconnecting"].includes(payload.state)) {
+      killSwitch.clearTrustedVpnInterface();
+    }
     if (win && !win.isDestroyed()) win.webContents.send("engine:state", payload);
     updateTray({ state: payload.state, label: labelForState(payload.state) });
+    broadcastKillSwitchState();
   });
   engine.on("log", (payload) => {
-    if (win && !win.isDestroyed()) win.webContents.send("engine:log", payload);
+    const clean = Object.assign({}, payload, { message: redactLog(payload.message) });
+    if (win && !win.isDestroyed()) win.webContents.send("engine:log", clean);
   });
   engine.on("bytes", (payload) => {
     if (win && !win.isDestroyed()) win.webContents.send("engine:bytes", payload);
@@ -1168,7 +1301,13 @@ function isTrustedIpc(event) {
   if (!url) {
     try { url = (event.senderFrame && event.senderFrame.url) || ""; } catch (err) { url = ""; }
   }
-  return url.startsWith("file://") && url.split(/[?#]/)[0].endsWith("/renderer/index.html");
+  try {
+    const current = new URL(win.webContents.getURL());
+    const source = new URL(url);
+    return current.protocol === "file:" && source.protocol === "file:" && current.pathname === source.pathname;
+  } catch (err) {
+    return false;
+  }
 }
 
 function secureHandle(channel, fn) {
@@ -1214,7 +1353,7 @@ function registerIpc() {
     };
   });
 
-  secureHandle("engine:connect", async (event, payload) => {
+  secureHandle("engine:connect", (event, payload) => serializeEngineOperation(async () => {
     if (!payload || typeof payload !== "object" || typeof payload.id !== "string") {
       return { ok: false, state: "no-config", message: "无效的连接请求。" };
     }
@@ -1229,10 +1368,19 @@ function registerIpc() {
     const profile = profileById(id);
     if (!profile) return { ok: false, state: "no-config", message: "配置文件不存在。" };
     try {
+      if (profile.security && profile.security.dangerous) {
+        const acknowledged = profileMeta.profiles[id] && profileMeta.profiles[id].security;
+        if (!acknowledged || acknowledged.digest !== securityDigest(profile.configPath)) {
+          const confirmation = saveImportRequest([profile.configPath]);
+          return Object.assign({ ok: false, state: "disconnected" }, confirmation);
+        }
+      }
       if (settings.killSwitch) {
         // Routes may already be locked for another server. Relock around the new host
         // so DNS can resolve it before the physical default routes are removed again.
-        if (killSwitch.locked && killSwitch.serverHost && killSwitch.serverHost !== profile.host) {
+        const desiredHosts = profileHosts(profile);
+        const lockedHosts = String(killSwitch.serverHost || "").split(",").map((host) => host.trim()).filter(Boolean);
+        if (killSwitch.locked && killSwitch.serverHost && !sameHostSet(desiredHosts, lockedHosts)) {
           const unlocked = await killSwitch.unlock();
           if (!unlocked.ok && unlocked.restoreFailed) {
             killSwitchAlert = "网络仍被阻断";
@@ -1246,7 +1394,7 @@ function registerIpc() {
           }
         }
         if (!killSwitch.locked) {
-          const locked = await killSwitch.lock(profile.host);
+          const locked = await killSwitch.lock(desiredHosts);
           if (!locked.ok) {
             if (locked.restoreFailed) killSwitchAlert = "网络仍被阻断";
             settings.killSwitch = false;
@@ -1263,7 +1411,14 @@ function registerIpc() {
         }
       }
       const stored = credentials && credentials.username ? credentials : getCredential(id);
-      const runtimeProfile = createRuntimeConfig(profile, overrides);
+      const selectedOverrides = overrides || getProfileOverrides(id);
+      const runtimeProfile = createRuntimeConfig(profile, selectedOverrides);
+      if (overrides) {
+        const entry = profileMeta.profiles[id] || {};
+        entry.overrides = sanitizeOverrides(overrides);
+        profileMeta.profiles[id] = entry;
+        saveProfileMeta();
+      }
       await engine.connect(runtimeProfile, stored, {
         blockOutsideDns: !!settings.dnsLeak,
         blockIpv6: !!settings.ipv4Only,
@@ -1276,12 +1431,12 @@ function registerIpc() {
       if (win && !win.isDestroyed()) win.webContents.send("engine:state", { state, message: err.message });
       return { ok: false, state, message: err.message };
     }
-  });
+  }));
 
-  secureHandle("engine:disconnect", async () => {
+  secureHandle("engine:disconnect", () => serializeEngineOperation(async () => {
     if (engine) await engine.disconnect();
     return true;
-  });
+  }));
 
   secureHandle("engine:credentials", (event, credentials) => {
     if (engine) engine.provideCredentials(credentials || {});
@@ -1302,7 +1457,7 @@ function registerIpc() {
         || profileById(settings.defaultId)
         || listProfiles()[0];
       if (!profile) return { ok: false, message: "没有可用于锁定路由的配置。" };
-      const result = await killSwitch.lock(profile.host);
+      const result = await killSwitch.lock(profileHosts(profile));
       if (!result.ok) {
         if (result.restoreFailed) killSwitchAlert = "网络仍被阻断";
         updateTray();
@@ -1312,6 +1467,14 @@ function registerIpc() {
       killSwitchAlert = "";
       settings.killSwitch = true;
       saveSettings();
+      if (engine && engine.connected && engine.localIp) {
+        try {
+          const adapter = await findVpnInterface(engine.localIp);
+          killSwitch.setTrustedVpnInterface(adapter.ifIndex, adapter.alias);
+        } catch (err) {
+          killSwitch.watcherError = { message: err.message, operation: "identify-vpn-interface", at: new Date().toISOString() };
+        }
+      }
       updateTray();
       broadcastKillSwitchState();
       return result;
@@ -1344,15 +1507,41 @@ function registerIpc() {
     return repairRuntime(safe);
   });
 
-  secureHandle("runtime:status", () => ({
+  secureHandle("runtime:status", async () => ({
     openvpn: findOpenVpn(),
     bundled: fs.existsSync(bundledOpenVpnPath()),
-    elevated: isElevated(),
-    serviceRunning: serviceStatus(),
-    adapterCount: adapterCount(),
+    elevated: await isElevatedAsync(),
+    serviceRunning: await serviceStatusAsync(),
+    adapterCount: await adapterCountAsync(),
   }));
 
-  secureHandle("profiles:import", async () => {
+  secureHandle("logs:cleanup", () => {
+    try {
+      return cleanupLogs(LOG_DIR, { maxAgeDays: 1, maxBytes: 1024 * 1024, exclude: engine && engine.logFile });
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  secureHandle("logs:export-diagnostics", async () => {
+    const result = await dialog.showSaveDialog(win, {
+      title: "导出脱敏诊断日志",
+      defaultPath: path.join(app.getPath("documents"), `lumen-diagnostics-${new Date().toISOString().slice(0, 10)}.log`),
+      filters: [{ name: "Log", extensions: ["log", "txt"] }],
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const diagnostics = await Promise.all([engineVersionAsync(), isElevatedAsync(), serviceStatusAsync(), adapterCountAsync()]);
+    const header = [
+      `Lumen ${app.getVersion()}`, `Windows ${os.release()}`, `OpenVPN ${diagnostics[0]}`,
+      `Elevated ${diagnostics[1]}`, `OpenVPNService ${diagnostics[2]}`, `Adapters ${diagnostics[3]}`,
+      `State ${lastWindowState}`, `KillSwitch ${JSON.stringify(killSwitch.status())}`, "",
+    ].join("\r\n");
+    const tail = redactLog(readTail(engine && engine.logFile, 500));
+    fs.writeFileSync(result.filePath, `${header}\r\n${tail}\r\n`, "utf8");
+    return { ok: true, file: result.filePath };
+  });
+
+  secureHandle("profiles:import", async (event, payload) => {
+    if (payload && payload.token) return importPaths([], payload.token);
     const result = await dialog.showOpenDialog(win, {
       title: "导入 OpenVPN 配置",
       properties: ["openFile", "multiSelections"],
@@ -1362,13 +1551,46 @@ function registerIpc() {
     return importPaths(result.filePaths);
   });
 
-  secureHandle("profiles:migrate", async () => migrateProfiles());
+  secureHandle("profiles:migrate", async (event, payload) => migrateProfiles(payload && payload.token));
+  secureHandle("profiles:confirm-security", (event, payload) => {
+    if (!payload || typeof payload.token !== "string") return { ok: false, error: "无效的确认请求。" };
+    const paths = confirmedImportPaths(payload.token);
+    if (!paths || !paths.length) return { ok: false, error: "安全确认已过期，请重试。" };
+    const profile = listProfiles().find((item) => item.configPath === paths[0]);
+    if (profile) {
+      const entry = profileMeta.profiles[profile.id] || {};
+      entry.security = { acknowledged: true, digest: securityDigest(profile.configPath), at: Date.now() };
+      profileMeta.profiles[profile.id] = entry;
+      saveProfileMeta();
+      return { ok: true, profile };
+    }
+    const result = importSources(paths);
+    result.imported.forEach((item) => {
+      const entry = profileMeta.profiles[item.id] || {};
+      entry.security = { acknowledged: true, digest: securityDigest(item.configPath), at: Date.now() };
+      profileMeta.profiles[item.id] = entry;
+    });
+    if (result.imported.length) saveProfileMeta();
+    result.ok = true;
+    return result;
+  });
+  secureHandle("profiles:update-meta", (event, payload) => {
+    if (!payload || typeof payload.id !== "string" || !profileById(payload.id)) return false;
+    const entry = profileMeta.profiles[payload.id] || {};
+    if (typeof payload.favorite === "boolean") entry.favorite = payload.favorite;
+    profileMeta.profiles[payload.id] = entry;
+    saveProfileMeta();
+    return true;
+  });
 
   secureHandle("profiles:ping", async (event, items) => {
     const result = {};
     const list = Array.isArray(items) ? items.slice(0, 16) : [];
     await Promise.all(list.map((item) => new Promise((resolve) => {
-      const host = (item && item.host) || "";
+      const id = item && typeof item.id === "string" ? item.id : "";
+      const profile = id ? profileById(id) : null;
+      const host = profile ? profile.host : "";
+      if (!profile) { resolve(); return; }
       if (!host || host === "—") { resolve(); return; }
       let out = "";
       let child;
@@ -1386,6 +1608,10 @@ function registerIpc() {
     return result;
   });
 
+  secureHandle("profiles:connected", (event, payload) => {
+    if (payload && typeof payload.id === "string" && profileById(payload.id)) recordConnectedProfile(payload.id);
+    return true;
+  });
   secureHandle("profiles:delete", (event, ids) => deleteProfiles(ids || []));
   secureHandle("profiles:delete-all", () => deleteAllProfiles());
   secureHandle("profiles:open-config", (event, id) => {
@@ -1482,9 +1708,10 @@ app.on("second-instance", () => {
   showWindow();
 });
 
-app.on("before-quit", () => {
-  quitting = true;
-  try { if (engine) engine.disconnect(); } catch (err) {}
+app.on("before-quit", (event) => {
+  if (shutdownComplete) return;
+  event.preventDefault();
+  quitApp();
 });
 
 app.whenReady().then(async () => {
@@ -1504,7 +1731,7 @@ app.whenReady().then(async () => {
   if (settings.killSwitch && !killSwitch.locked) {
     const profile = profileById(settings.defaultId) || listProfiles()[0];
     if (profile) {
-      const locked = await killSwitch.lock(profile.host);
+      const locked = await killSwitch.lock(profileHosts(profile));
       if (!locked.ok && locked.restoreFailed) {
         killSwitchAlert = "网络仍被阻断";
         settings.killSwitch = false;
@@ -1519,6 +1746,8 @@ app.whenReady().then(async () => {
     }
   }
   cleanupRuntimeConfigs();
+  cleanupLogs(LOG_DIR);
+  try { Engine.recoverStaleEngine(APP_DATA); } catch (err) { console.error("stale engine recovery failed", err); }
   applyAutostart();
   registerIpc();
   setupEngine();

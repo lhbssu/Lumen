@@ -51,7 +51,9 @@ Lumen 不会把“已保护”当成营销文案：
 - **分流隧道不是按应用分流。** 它忽略服务器推送的路由和 DNS 设置，不会替每个进程选择出口。
 - **二次验证需要服务器支持。** 客户端实现了 CRV1 challenge/response，但没有挑战服务器的环境无法完成端到端联调。
 - **没有“零日志”承诺。** 引擎日志、配置与 DPAPI 凭据都保存在 `%APPDATA%\Lumen`，请自行管理。
-- **渲染进程已启用沙箱与 CSP**，IPC 处理器校验来源和参数；日常界面仍以管理员权限运行，这是后续拆分专用提权服务的取舍点。
+- **渲染进程已启用沙箱与严格 CSP**，IPC 处理器校验来源和参数；日常界面仍以管理员权限运行，这是后续拆分专用提权服务的取舍点。
+- **management 通道使用随机密码认证**，配置中的脚本、插件、`include`/`config` 与外部 management 指令需确认，配置元数据和凭据采用原子写入。
+- **日志轮转与脱敏导出**：默认最多保留 7 天、20 MiB；分享日志前仍应人工检查。
 - **应用未签名。** Windows SmartScreen 可能在首次启动时提示；请只从可信来源获取构建产物。
 
 ## 快速开始
@@ -60,16 +62,16 @@ Lumen 不会把“已保护”当成营销文案：
 
 从 [Releases](https://github.com/lhbssu/Lumen/releases/latest) 下载单文件便携版：
 
-- `Lumen 1.6.0 Portable.exe` — 便携版，推荐
+- `Lumen 1.7.0 Portable.exe` — 便携版，推荐
 
-> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.6.0.Portable.exe`。
+> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.0.Portable.exe`。
 
 双击 EXE 并接受 UAC。首次打开可以 **从 OpenVPN 迁移** 现有配置，或 **导入 .ovpn**；选择节点后点中央电源连接。
 
 本地构建后产物位于：
 
 ```text
-desktop\release\Lumen 1.6.0 Portable.exe
+desktop\release\Lumen 1.7.0 Portable.exe
 ```
 
 项目不再提供安装版；便携版每次启动自解压到临时目录，配置与凭据保存在 `%APPDATA%\Lumen`。
@@ -109,7 +111,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 产物：
 
 ```text
-desktop/release/Lumen 1.6.0 Portable.exe
+desktop/release/Lumen 1.7.0 Portable.exe
 ```
 
 ## 架构
@@ -149,6 +151,7 @@ docs/               README 截图
 | `%APPDATA%\Lumen\profiles` | 复制的 `.ovpn` 与短期运行配置 |
 | `%APPDATA%\Lumen\settings.json` | 主题、通知、启动、默认节点、安全开关、协议参数、窗口 |
 | `%APPDATA%\Lumen\credentials.json` | DPAPI 加密凭据 |
+| `%APPDATA%\Lumen\profile-meta.json` | 收藏、最近连接、协议覆盖与配置安全确认 |
 | `%APPDATA%\Lumen\logs` | OpenVPN 引擎日志 |
 | `%APPDATA%\Lumen\killswitch.json` | Kill Switch 路由快照标记 |
 | `%APPDATA%\Lumen\chromium` | Electron/Chromium 本地 UI 偏好 |
@@ -167,6 +170,19 @@ docs/               README 截图
 ## 参与贡献
 
 欢迎 Issue 与 PR。提交前请至少运行：
+
+```powershell
+cd desktop\app
+npm test
+npm run check
+cd ..\..
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1
+node --check desktop\app\renderer\app.js
+```
+
+构建会生成 SHA-256 校验和和 SBOM；签名、更新与剩余安全边界见 [安全与发布](docs/SECURITY.md)，真实环境验收见 [测试与发布验收](docs/TESTING.md)。
+
+旧的逐文件语法检查仍可使用：
 
 ```powershell
 node --check desktop\app\main.js
