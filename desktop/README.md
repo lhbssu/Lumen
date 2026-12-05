@@ -13,7 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.7.0 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
+| `Lumen 1.7.1 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -36,6 +36,7 @@ The header profile switcher, favorites, default profile, recent list, server sea
 - **2FA / CRV1** — the engine uses `--auth-retry interact` and `--management-query-passwords`; when the server issues a `CRV1:R,E:...` challenge, Lumen shows a verification-code dialog and replies with OpenVPN's `CRV1::stateId::response` password form. Retries and changed challenge state are handled; the dialog can be dismissed to cancel the connection.
 - **Protocol parameters** — transport (UDP/TCP), port, cipher, TLS minimum and compression are editable in Settings. Changes are applied to a derived runtime config next to the profile, so relative certificate paths keep working; the original `.ovpn` is never modified. Changes apply on the next connection.
 - **Runtime repair** — **修复/重新安装** buttons run the bundled `pnputil` driver packages, `tapctl` adapter checks/creation, and optionally restart `OpenVPNService`. The result and every command are written to the log.
+- **Simple mode** — on by default. Only connect, servers and logs are shown; the sidebar **高级** button reveals Settings and the advanced features above. Switching back hides them again without changing the engine or security layer.
 
 ## Windows behaviour
 
@@ -90,7 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.7.0 Portable.exe   单文件便携版（唯一发布形态）
+desktop/release/Lumen 1.7.1 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
 The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.

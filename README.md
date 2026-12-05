@@ -42,6 +42,8 @@ Lumen 是一个面向 Windows 10 / 11 的 OpenVPN 桌面客户端。它把 OpenV
 | Windows 集成 | Mica、原生 caption overlay、托盘状态色、原生通知、单实例、关闭到托盘、开机启动、启动即连 |
 | 界面 | 860 / 1000 / 1400 三档宽度，浅色/深色/高对比度，键盘可达与焦点环 |
 
+默认开启 **简洁模式**：侧边栏只显示连接、服务器、日志；点击底部“高级”可显示设置页，以及 Kill Switch、分流、2FA、协议编辑与运行环境修复。切回简洁模式后这些入口会再次隐藏，底层功能与安全实现不变。
+
 ## 安全模型
 
 Lumen 不会把“已保护”当成营销文案：
@@ -62,16 +64,16 @@ Lumen 不会把“已保护”当成营销文案：
 
 从 [Releases](https://github.com/lhbssu/Lumen/releases/latest) 下载单文件便携版：
 
-- `Lumen 1.7.0 Portable.exe` — 便携版，推荐
+- `Lumen 1.7.1 Portable.exe` — 便携版，推荐
 
-> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.0.Portable.exe`。
+> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.1.Portable.exe`。
 
 双击 EXE 并接受 UAC。首次打开可以 **从 OpenVPN 迁移** 现有配置，或 **导入 .ovpn**；选择节点后点中央电源连接。
 
 本地构建后产物位于：
 
 ```text
-desktop\release\Lumen 1.7.0 Portable.exe
+desktop\release\Lumen 1.7.1 Portable.exe
 ```
 
 项目不再提供安装版；便携版每次启动自解压到临时目录，配置与凭据保存在 `%APPDATA%\Lumen`。
@@ -111,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 产物：
 
 ```text
-desktop/release/Lumen 1.7.0 Portable.exe
+desktop/release/Lumen 1.7.1 Portable.exe
 ```
 
 ## 架构

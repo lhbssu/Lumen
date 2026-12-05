@@ -1,7 +1,7 @@
 {
   "name": "lumen",
   "productName": "Lumen",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Lumen — Windows OpenVPN client",
   "main": "main.js",
   "author": "Lumen",

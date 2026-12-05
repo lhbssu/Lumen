@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
   autostart: false,
   connectOnLaunch: false,
   closeHintSeen: false,
+  simpleMode: true,
   defaultId: null,
   dnsLeak: true,
   ipv4Only: false,
@@ -1642,6 +1643,7 @@ function registerIpc() {
       if (typeof patch.autostart === "boolean") safe.autostart = patch.autostart;
       if (typeof patch.connectOnLaunch === "boolean") safe.connectOnLaunch = patch.connectOnLaunch;
       if (typeof patch.closeHintSeen === "boolean") safe.closeHintSeen = patch.closeHintSeen;
+      if (typeof patch.simpleMode === "boolean") safe.simpleMode = patch.simpleMode;
       if (typeof patch.dnsLeak === "boolean") safe.dnsLeak = patch.dnsLeak;
       if (typeof patch.ipv4Only === "boolean") safe.ipv4Only = patch.ipv4Only;
       if (typeof patch.splitTunnel === "boolean") safe.splitTunnel = patch.splitTunnel;

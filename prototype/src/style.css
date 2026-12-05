@@ -377,6 +377,7 @@ html[data-theme="hc"] .caption--close:hover{background:#FFFFFF;color:#000000}
   text-align:left;
   white-space:nowrap;
 }
+.nav__item[hidden]{display:none!important}
 .nav__item .icon{color:var(--text-2);font-size:16px}
 .nav__item:hover{background:var(--hover)}
 .nav__item:active{background:var(--pressed)}

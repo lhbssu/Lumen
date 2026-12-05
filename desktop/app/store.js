@@ -23,7 +23,7 @@ function validateSettings(raw, defaults) {
   const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const result = clone(defaults);
   const booleanKeys = [
-    "notifications", "autostart", "connectOnLaunch", "closeHintSeen", "dnsLeak",
+    "notifications", "autostart", "connectOnLaunch", "closeHintSeen", "simpleMode", "dnsLeak",
     "ipv4Only", "splitTunnel", "killSwitch", "autoReconnect",
   ];
   booleanKeys.forEach((key) => {
