@@ -55,14 +55,23 @@ Lumen 不会把“已保护”当成营销文案：
 
 ## 快速开始
 
-### 使用已构建的 EXE
+### 下载
 
-```text
-desktop\release\Lumen 1.5.0 Portable.exe   单文件便携版，推荐
-desktop\release\Lumen Setup 1.5.0.exe      按机器安装的安装包
-```
+从 [Releases](https://github.com/lhbssu/Lumen/releases/latest) 下载：
+
+- `Lumen 1.5.0 Portable.exe` — 单文件便携版，推荐
+- `Lumen Setup 1.5.0.exe` — 按机器安装的安装包
+
+> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.5.0.Portable.exe`。
 
 双击任一 EXE 并接受 UAC。首次打开可以 **从 OpenVPN 迁移** 现有配置，或 **导入 .ovpn**；选择节点后点中央电源连接。
+
+本地构建后产物位于：
+
+```text
+desktop\release\Lumen 1.5.0 Portable.exe
+desktop\release\Lumen Setup 1.5.0.exe
+```
 
 ### 从源码运行
 
