@@ -15,7 +15,6 @@ Push-Location $app
 try {
   & npm.cmd install --no-audit --no-fund --loglevel=error
   & (Join-Path $app "node_modules\.bin\electron-builder.cmd") --win portable --x64
-  & (Join-Path $app "node_modules\.bin\electron-builder.cmd") --win nsis --x64
 } finally {
   Pop-Location
 }

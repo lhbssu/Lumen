@@ -55,7 +55,7 @@
             <span class="avatar" aria-hidden="true">A</span>
             <span class="account__text"><b>alex@corp</b><small>本地凭据</small></span>
           </button>
-          <div class="sidebar__meta">Lumen 1.5.0 · Windows</div>
+          <div class="sidebar__meta">Lumen 1.6.0 · Windows</div>
           <button class="collapse" id="collapseBtn" aria-expanded="true" aria-label="折叠侧边栏" data-tip="折叠侧边栏">
             <span class="icon" id="collapseIcon" aria-hidden="true">&#xE76B;</span>
             <span class="nav__label">折叠</span>
@@ -68,22 +68,33 @@
 
         <!-- ------------------- page: connect ------------------- -->
         <section class="page page--connect is-active" id="page-connect" data-page="connect" aria-labelledby="connectStatus">
+          <div class="ks-alert" id="ksAlert" role="alert" hidden>
+            <span class="icon ks-alert__icon" aria-hidden="true">&#xE7BA;</span>
+            <div class="ks-alert__body">
+              <b>网络仍被阻断</b>
+              <span id="ksAlertText">默认路由恢复失败，Kill Switch 记录已保留。</span>
+            </div>
+            <button class="btn btn--secondary btn--sm" id="ksRetryBtn">重试恢复网络</button>
+          </div>
+
           <div class="connect" id="connectCluster">
             <div class="connect__statusline">
-              <span class="status-dot" aria-hidden="true"></span>
+              <span class="connect__status-icon icon" id="connectStatusIcon" aria-hidden="true">&#xE7E8;</span>
               <h1 class="connect__status" id="connectStatus" tabindex="-1">未连接</h1>
             </div>
 
-            <button class="power" id="powerBtn" aria-label="连接到 Tokyo-01">
-              <span class="power__ring" aria-hidden="true"></span>
-              <span class="icon power__glyph" id="powerGlyph" aria-hidden="true">&#xE7E8;</span>
-            </button>
-
             <div class="connect__server" id="connectServer"></div>
+
+            <div class="connect__metrics" id="connectMetrics" hidden>
+              <div class="metric"><span class="metric__label">时长</span><span class="metric__value mono" id="metricDuration">—</span></div>
+              <div class="metric"><span class="metric__label">下载</span><span class="metric__value mono" id="metricDown">—</span></div>
+              <div class="metric"><span class="metric__label">上传</span><span class="metric__value mono" id="metricUp">—</span></div>
+            </div>
+
             <div class="connect__detail" id="connectDetail"></div>
 
             <div class="connect__actions">
-              <button class="text-btn disconnect" id="disconnectBtn" hidden>断开</button>
+              <button class="btn btn--primary btn--lg connect__action" id="connectActionBtn">连接</button>
               <button class="text-btn" id="retryBtn" hidden>立即重试</button>
             </div>
 
@@ -104,12 +115,11 @@
           </div>
 
           <footer class="connect__footer" id="connectFooter">
-            <button class="badge" id="protoBadge" aria-haspopup="dialog" aria-expanded="false" title="协议详情">
-              <span class="icon" aria-hidden="true">&#xE968;</span>
-              <span id="badgeText">UDP · 1194 · AES-256-GCM</span>
+            <button class="badge" id="protoBadge" aria-haspopup="dialog" aria-expanded="false" title="连接详情">
+              <span class="icon" aria-hidden="true">&#xE946;</span>
+              <span id="badgeText">连接详情</span>
               <span class="icon badge__chev" aria-hidden="true">&#xE70D;</span>
             </button>
-            <div class="traffic">本次累计流量 <span class="mono" id="traffic">↓ 0 B · ↑ 0 B</span></div>
           </footer>
         </section>
 
@@ -174,7 +184,7 @@
             <header class="page-head">
               <div>
                 <h1 class="page-title" id="settingsTitle" tabindex="-1">设置</h1>
-                <p class="page-sub">保存在本机 · 更改立即生效</p>
+                <p class="page-sub">保存在本机 · 标注项在下次连接生效</p>
               </div>
             </header>
 
@@ -225,15 +235,15 @@
                   <span class="switch" aria-hidden="true"></span>
                 </button>
                 <button class="row row--switch" role="switch" aria-checked="true" data-setting="dnsLeak">
-                  <span class="row__main"><span class="row__label">DNS 泄漏保护</span><span class="row__desc">连接时使用 --block-outside-dns</span></span>
+                  <span class="row__main"><span class="row__label">DNS 泄漏保护<span class="row__tag">下次连接生效</span></span><span class="row__desc">连接时使用 --block-outside-dns<span class="row__state" data-session-state="dnsLeak">未连接</span></span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
                 <button class="row row--switch" role="switch" aria-checked="false" data-setting="splitTunnel">
-                  <span class="row__main"><span class="row__label">分流隧道</span><span class="row__desc">忽略服务器推送的路由，只走 VPN 内部地址</span></span>
+                  <span class="row__main"><span class="row__label">分流隧道<span class="row__tag">下次连接生效</span></span><span class="row__desc">忽略服务器推送的路由和 DNS 设置<span class="row__state" data-session-state="splitTunnel">未连接</span></span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
                 <button class="row row--switch" role="switch" aria-checked="false" data-setting="ipv4Only">
-                  <span class="row__main"><span class="row__label">仅 IPv4</span><span class="row__desc">连接时使用 --block-ipv6</span></span>
+                  <span class="row__main"><span class="row__label">仅 IPv4<span class="row__tag">下次连接生效</span></span><span class="row__desc">连接时使用 --block-ipv6<span class="row__state" data-session-state="ipv4Only">未连接</span></span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
               </div>

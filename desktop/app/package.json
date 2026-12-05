@@ -1,7 +1,7 @@
 {
   "name": "lumen",
   "productName": "Lumen",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Lumen — Windows OpenVPN client",
   "main": "main.js",
   "author": "Lumen",
@@ -32,22 +32,13 @@
     ],
     "win": {
       "icon": "assets/lumen.ico",
-      "target": ["portable", "nsis"],
+      "target": ["portable"],
       "requestedExecutionLevel": "requireAdministrator",
       "signAndEditExecutable": true,
       "artifactName": "Lumen-${version}-${arch}.${ext}"
     },
     "portable": {
       "artifactName": "Lumen ${version} Portable.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": true,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "shortcutName": "Lumen",
-      "artifactName": "Lumen Setup ${version}.${ext}"
     }
   }
 }

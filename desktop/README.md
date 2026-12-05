@@ -13,8 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.5.0 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
-| `Lumen Setup 1.5.0.exe` | Per-machine installer with Start-menu and desktop shortcuts. |
+| `Lumen 1.6.0 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -30,8 +29,8 @@ The header profile switcher, favorites, default profile, recent list, server sea
 
 ## Security and protocol features
 
-- **Kill Switch** — route-based lockdown. On enable, Lumen snapshots the physical default routes, adds a `/32` host route to the VPN server through the physical gateway, removes the physical default routes, and watches every 4 seconds so non-VPN default routes cannot return. The snapshot is stored in `%APPDATA%\Lumen\killswitch.json`. Turning the switch off restores the routes; an unclean exit leaves the marker and the next launch restores the routes before doing anything else. If some default route cannot be removed, Lumen restores the original state and reports failure instead of claiming the switch is active.
-- **Split tunnel** — passes `--route-nopull`, so pushed routes (including `redirect-gateway`) are ignored. Only the VPN internal subnet/host routes remain.
+- **Kill Switch** — route-based lockdown. On enable, Lumen snapshots the physical default routes, adds a `/32` host route to the VPN server through the physical gateway, removes the physical default routes, and watches every 4 seconds so non-VPN default routes cannot return. The snapshot is stored in `%APPDATA%\Lumen\killswitch.json`. Turning the switch off restores the routes and then verifies the live route table. If verification fails, the snapshot and marker are kept, and the home banner and tray keep showing a blocking warning with a retry action. An unclean exit leaves the marker and the next launch restores the routes before doing anything else. If some default route cannot be removed, Lumen restores the original state and reports failure instead of claiming the switch is active.
+- **Split tunnel** — passes `--route-nopull` and `--pull-filter ignore dhcp-option`, so pushed routes (including `redirect-gateway`) and pushed DNS settings are ignored. Only the VPN internal subnet/host routes remain.
 - **DNS leak protection** — passes `--block-outside-dns`.
 - **IPv4-only** — passes `--block-ipv6`.
 - **2FA / CRV1** — the engine uses `--auth-retry interact` and `--management-query-passwords`; when the server issues a `CRV1:R,E:...` challenge, Lumen shows a verification-code dialog and replies with OpenVPN's `CRV1::stateId::response` password form. Retries and changed challenge state are handled; the dialog can be dismissed to cancel the connection.
@@ -91,8 +90,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.5.0 Portable.exe   单文件便携版
-desktop/release/Lumen Setup 1.5.0.exe      按机器安装的安装包
+desktop/release/Lumen 1.6.0 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
 The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.

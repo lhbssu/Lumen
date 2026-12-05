@@ -7,6 +7,7 @@ const init = ipcRenderer.sendSync("app:init");
 const api = {
   isNative: true,
   init,
+  diagnostics: () => ipcRenderer.invoke("app:diagnostics"),
   connect: (id, credentials, overrides) => ipcRenderer.invoke("engine:connect", { id, credentials: credentials || null, overrides: overrides || null }),
   disconnect: () => ipcRenderer.invoke("engine:disconnect"),
   provideCredentials: (credentials) => ipcRenderer.invoke("engine:credentials", credentials),
@@ -20,6 +21,7 @@ const api = {
   runtimeStatus: () => ipcRenderer.invoke("runtime:status"),
   setKillSwitch: (enabled, id) => ipcRenderer.invoke("killswitch:set", { enabled: !!enabled, id: id || "" }),
   killSwitchStatus: () => ipcRenderer.invoke("killswitch:status"),
+  restoreKillSwitch: () => ipcRenderer.invoke("killswitch:restore"),
   deleteProfiles: (ids) => ipcRenderer.invoke("profiles:delete", ids),
   deleteAllProfiles: () => ipcRenderer.invoke("profiles:delete-all"),
   openConfig: (id) => ipcRenderer.invoke("profiles:open-config", id),
@@ -41,6 +43,7 @@ const api = {
   onInfo: (cb) => ipcRenderer.on("engine:info", (event, payload) => cb(payload)),
   onAuthRequired: (cb) => ipcRenderer.on("engine:auth-required", (event, payload) => cb(payload)),
   onChallengeRequired: (cb) => ipcRenderer.on("engine:challenge-required", (event, payload) => cb(payload)),
+  onKillSwitchState: (cb) => ipcRenderer.on("killswitch:state", (event, payload) => cb(payload)),
   onCloseRequest: (cb) => ipcRenderer.on("app:close-request", () => cb()),
   onTrayToggle: (cb) => ipcRenderer.on("tray:toggle", () => cb()),
   onTrayConnect: (cb) => ipcRenderer.on("tray:connect", (event, id) => cb(id)),

@@ -172,7 +172,10 @@ class Engine extends EventEmitter {
     if (this._testNoPull) args.push("--route-nopull");
     if (runtime && runtime.blockOutsideDns) args.push("--block-outside-dns");
     if (runtime && runtime.blockIpv6) args.push("--block-ipv6");
-    if (runtime && runtime.splitTunnel) args.push("--route-nopull");
+    if (runtime && runtime.splitTunnel) {
+      args.push("--route-nopull");
+      args.push("--pull-filter", "ignore", "dhcp-option");
+    }
     args.push("--auth-retry", "interact");
 
     this.emitState("connecting", "正在启动 OpenVPN…");

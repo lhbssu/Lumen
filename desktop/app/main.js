@@ -14,6 +14,7 @@ const { KillSwitch } = require("./killswitch");
 
 app.setName("Lumen");
 const WIN11 = Number((os.release().split(".")[2] || 0)) >= 22000;
+const STARTED_AT = Date.now();
 app.setAppUserModelId("Lumen.Desktop");
 
 const APP_DATA = path.join(app.getPath("appData"), "Lumen");
@@ -53,6 +54,7 @@ let quitting = false;
 let engine = null;
 let killSwitch = new KillSwitch({ rootDir: APP_DATA });
 let killSwitchRestored = false;
+let killSwitchAlert = "";
 let settings = loadSettings();
 let lastTray = { state: "disconnected", label: "未连接", recent: [] };
 let lastWindowState = "disconnected";
@@ -215,72 +217,156 @@ function runAsync(file, args, timeoutMs) {
 }
 
 async function cleanupRuntimeConfigs() {
+  const dirs = [PROFILE_DIR];
   try {
-    for (const file of fs.readdirSync(PROFILE_DIR)) {
-      if (/^runtime-.*\.conf$/i.test(file)) {
-        try { fs.unlinkSync(path.join(PROFILE_DIR, file)); } catch (err) {}
-      }
+    for (const entry of fs.readdirSync(PROFILE_DIR, { withFileTypes: true })) {
+      if (entry.isDirectory()) dirs.push(path.join(PROFILE_DIR, entry.name));
     }
   } catch (err) {}
+  for (const dir of dirs) {
+    let files = [];
+    try { files = fs.readdirSync(dir); } catch (err) { continue; }
+    for (const file of files) {
+      if (/^runtime-.*\.conf$/i.test(file)) {
+        try { fs.unlinkSync(path.join(dir, file)); } catch (err) {}
+      }
+    }
+  }
 }
 
-function createRuntimeConfig(profile, overrides) {
+function sanitizeOverrides(overrides) {
+  if (!overrides || typeof overrides !== "object") return null;
+  const safe = {};
+  const transport = String(overrides.transport || "").toUpperCase();
+  if (transport === "UDP" || transport === "TCP") safe.transport = transport;
+  const port = Number(overrides.port);
+  if (Number.isInteger(port) && port > 0 && port < 65536) safe.port = port;
+  if (typeof overrides.cipher === "string" && /^[A-Za-z0-9:._-]{1,80}$/.test(overrides.cipher)) {
+    if (overrides.cipher !== "自动协商") safe.cipher = overrides.cipher;
+  }
+  if (typeof overrides.tls === "string" && /^1\.[0-3]$/.test(overrides.tls)) {
+    safe.tls = overrides.tls;
+  }
+  if (overrides.compress === "关闭" || overrides.compress === "自适应") {
+    safe.compress = overrides.compress;
+  }
+  return Object.keys(safe).length ? safe : null;
+}
+
+function splitConfigLine(raw) {
+  const text = String(raw || "");
+  const hash = text.search(/\s+#/);
+  if (hash >= 0) return { body: text.slice(0, hash).trim(), comment: text.slice(hash) };
+  return { body: text.trim(), comment: "" };
+}
+
+function createRuntimeConfig(profile, rawOverrides) {
+  const overrides = sanitizeOverrides(rawOverrides);
   if (!overrides) return profile;
   let source = "";
   try { source = fs.readFileSync(profile.configPath, "utf8"); } catch (err) { return profile; }
   const lines = source.split(/\r?\n/);
   const output = [];
-  let inBlock = false;
-  const portChanged = Number(overrides.port) && Number(overrides.port) !== Number(profile.port);
-  const port = Number(overrides.port) || profile.port || 1194;
-  const cipherOverride = overrides.cipher && overrides.cipher !== "自动协商";
-  const tlsOverride = overrides.tls && overrides.tls !== "自动";
+  let blockName = "";
+  let sawProto = false;
+  let sawPort = false;
+  let sawTls = false;
+  let sawRemote = false;
+  const portChanged = !!overrides.port;
+  const transportChanged = !!overrides.transport;
+  const cipherOverride = !!overrides.cipher;
+  const tlsOverride = !!overrides.tls;
+  const compressOverride = !!overrides.compress;
+
   for (const raw of lines) {
-    const line = raw.trim();
-    if (line.match(/^<[a-zA-Z0-9_-]+>$/)) {
-      inBlock = true;
+    const trimmed = raw.trim();
+    const open = trimmed.match(/^<([a-zA-Z0-9_-]+)>$/);
+    if (open) {
+      blockName = open[1].toLowerCase();
       output.push(raw);
       continue;
     }
-    if (line.match(/^<\/[a-zA-Z0-9_-]+>$/)) {
-      inBlock = false;
+    if (/^<\/[a-zA-Z0-9_-]+>$/.test(trimmed)) {
+      blockName = "";
       output.push(raw);
       continue;
     }
-    if (inBlock) {
+    // Only <connection> blocks are safe to rewrite; inline cert/key blocks must stay untouched.
+    if (blockName && blockName !== "connection") {
       output.push(raw);
       continue;
     }
-    if (!line || line.startsWith("#") || line.startsWith(";")) {
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(";")) {
       output.push(raw);
       continue;
     }
-    const parts = line.split(/\s+/);
-    const key = parts[0].toLowerCase();
-    if (key === "proto" && overrides.transport) continue;
-    if (key === "port" && portChanged) continue;
-    if (key === "cipher" && cipherOverride) continue;
-    if (key === "data-ciphers" && cipherOverride) continue;
-    if (key === "tls-version-min" && tlsOverride) continue;
-    if (key === "allow-compression") continue;
-    if (key === "compress" && overrides.compress !== "自适应") continue;
+
+    const { body, comment } = splitConfigLine(raw);
+    const parts = body.split(/\s+/);
+    const key = (parts[0] || "").toLowerCase();
+    const suffix = comment ? ` ${comment.trim()}` : "";
+
+    if (key === "proto" && transportChanged) {
+      sawProto = true;
+      output.push(`proto ${overrides.transport.toLowerCase()}${suffix}`);
+      continue;
+    }
+    if (key === "port" && portChanged) {
+      sawPort = true;
+      output.push(`port ${overrides.port}${suffix}`);
+      continue;
+    }
+    if ((key === "cipher" || key === "data-ciphers") && cipherOverride) {
+      continue;
+    }
+    if (key === "tls-version-min" && tlsOverride) {
+      sawTls = true;
+      output.push(`tls-version-min ${overrides.tls}${suffix}`);
+      continue;
+    }
+    if (key === "allow-compression" || key === "compress") {
+      if (compressOverride) continue;
+      output.push(raw);
+      continue;
+    }
     if (key === "remote") {
-      const host = (parts[1] || "").replace(/^"|"$/g, "");
-      if (host) {
-        const ownPort = Number(parts[2]) || Number(parts[3]) || profile.port || 1194;
-        output.push(`remote ${host} ${portChanged ? port : ownPort}`);
+      sawRemote = true;
+      if (!portChanged && !transportChanged) {
+        output.push(raw);
+        continue;
       }
+      const tokens = parts.slice(1);
+      if (!tokens.length) {
+        output.push(raw);
+        continue;
+      }
+      const portIndex = tokens.length > 1 && Number(tokens[1]) ? 1 : (tokens.length > 2 && Number(tokens[2]) ? 2 : -1);
+      let protoIndex = tokens.length > 2 && !Number(tokens[2]) ? 2 : (tokens.length > 1 && !Number(tokens[1]) ? 1 : -1);
+      if (portChanged) {
+        if (portIndex >= 0) tokens[portIndex] = String(overrides.port);
+        else {
+          tokens.splice(1, 0, String(overrides.port));
+          if (protoIndex >= 0) protoIndex += 1;
+        }
+      }
+      if (transportChanged && protoIndex >= 0) {
+        tokens[protoIndex] = overrides.transport.toLowerCase();
+      }
+      output.push(`remote ${tokens.join(" ")}${suffix}`);
       continue;
     }
     output.push(raw);
   }
+
   const prefix = [];
-  if (overrides.transport) prefix.push(`proto ${String(overrides.transport).toLowerCase()}`);
+  if (transportChanged && !sawProto) prefix.push(`proto ${overrides.transport.toLowerCase()}`);
+  if (portChanged && !sawPort && !sawRemote) prefix.push(`port ${overrides.port}`);
   if (cipherOverride) prefix.push(`data-ciphers ${overrides.cipher}`);
-  if (tlsOverride) prefix.push(`tls-version-min ${overrides.tls}`);
-  if (overrides.compress) prefix.push(overrides.compress === "自适应" ? "allow-compression asym" : "allow-compression no");
+  if (tlsOverride && !sawTls) prefix.push(`tls-version-min ${overrides.tls}`);
+  if (compressOverride) prefix.push(overrides.compress === "自适应" ? "allow-compression asym" : "allow-compression no");
+
   // Write the derived config next to the profile so relative cert/key paths keep working.
-  const target = path.join(PROFILE_DIR, `runtime-${profile.id}-${Date.now()}.conf`);
+  const target = path.join(path.dirname(profile.configPath), `runtime-${profile.id}-${Date.now()}.conf`);
   fs.writeFileSync(target, `${prefix.join("\n")}\n${output.join("\n")}\n`, "utf8");
   return Object.assign({}, profile, { configPath: target, name: `${profile.name} (runtime)` });
 }
@@ -337,6 +423,35 @@ function engineVersion() {
   } catch (err) {
     return "OpenVPN";
   }
+}
+
+async function engineVersionAsync() {
+  const exe = findOpenVpn();
+  if (!exe) return "OpenVPN 未安装";
+  const r = await runAsync(exe, ["--version"], 4000);
+  const line = String(r.out || "").split(/\r?\n/).find((l) => /OpenVPN\s+[\d.]+/i.test(l));
+  const match = line && line.match(/OpenVPN\s+[\d.]+/i);
+  return match ? match[0] : "OpenVPN";
+}
+
+async function isElevatedAsync() {
+  const r = await runAsync("net", ["session"], 4000);
+  return r.ok;
+}
+
+async function serviceStatusAsync() {
+  const r = await runAsync("powershell.exe", [
+    "-NoProfile", "-Command",
+    "(Get-Service OpenVPNService -ErrorAction SilentlyContinue).Status",
+  ], 5000);
+  return String(r.out || "").trim() === "Running";
+}
+
+async function adapterCountAsync() {
+  const tapctl = tapctlPath();
+  if (!tapctl) return 0;
+  const r = await runAsync(tapctl, ["list"], 5000);
+  return String(r.out || "").split(/\r?\n/).filter((line) => /TAP|Wintun|ovpn-dco/i.test(line)).length;
 }
 
 function serviceStatus() {
@@ -431,17 +546,25 @@ function parseProfile(file) {
   };
 }
 
+function profileConfigFiles() {
+  const files = [];
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (err) { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isFile() && /\.ovpn$/i.test(entry.name)) files.push(full);
+      else if (entry.isDirectory() && depth < 1) walk(full, depth + 1);
+    }
+  };
+  walk(PROFILE_DIR, 0);
+  return files;
+}
+
 function listProfiles() {
-  let files = [];
-  try {
-    files = fs.readdirSync(PROFILE_DIR).filter((f) => /\.ovpn$/i.test(f));
-  } catch (err) {
-    files = [];
-  }
   const seen = new Set();
   const list = [];
-  for (const file of files) {
-    const full = path.join(PROFILE_DIR, file);
+  for (const full of profileConfigFiles()) {
     const profile = parseProfile(full);
     if (!profile || seen.has(profile.id)) continue;
     seen.add(profile.id);
@@ -459,47 +582,112 @@ function listProfiles() {
   return list;
 }
 
-function uniqueDestination(src) {
-  const base = path.basename(src, path.extname(src)).replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 60) || "profile";
-  let dest = path.join(PROFILE_DIR, `${base}.ovpn`);
+function safeFileName(value, fallback) {
+  let base = String(value || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/[. ]+$/g, "").slice(0, 60);
+  if (!base || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base = fallback;
+  return base;
+}
+
+function uniqueProfileDir(src) {
+  const base = safeFileName(path.basename(src, path.extname(src)), "profile");
+  let dir = path.join(PROFILE_DIR, base);
+  let n = 2;
+  while (fs.existsSync(dir)) {
+    dir = path.join(PROFILE_DIR, `${base}-${n}`);
+    n += 1;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function uniqueAttachment(dir, fileName) {
+  const safe = safeFileName(fileName, "attachment");
+  const ext = path.extname(safe);
+  const stem = path.basename(safe, ext) || "attachment";
+  let dest = path.join(dir, safe);
   let n = 2;
   while (fs.existsSync(dest)) {
-    dest = path.join(PROFILE_DIR, `${base}-${n}.ovpn`);
+    dest = path.join(dir, `${stem}-${n}${ext}`);
     n += 1;
   }
   return dest;
 }
 
-function copyProfile(src) {
-  const dest = uniqueDestination(src);
+const ATTACHMENT_RE = /^\s*(ca|cert|key|tls-auth|tls-crypt|tls-crypt-v2|pkcs12|dh|crl-verify|extra-certs|auth-user-pass)\s+(.+?)\s*$/i;
+
+function importOneProfile(src) {
+  const dir = uniqueProfileDir(src);
+  const dest = path.join(dir, path.basename(src));
   fs.copyFileSync(src, dest);
-  return dest;
-}
 
-function copyAuxiliaryFiles(dir) {
-  try {
-    for (const file of fs.readdirSync(dir)) {
-      if (!/\.(crt|key|pem|p12|pfx|ta|tls|txt|conf)$/i.test(file)) continue;
-      const dest = path.join(PROFILE_DIR, file);
-      if (fs.existsSync(dest)) continue;
-      fs.copyFileSync(path.join(dir, file), dest);
+  const missing = [];
+  const source = fs.readFileSync(src, "utf8");
+  const out = [];
+  for (const raw of source.split(/\r?\n/)) {
+    const match = raw.match(ATTACHMENT_RE);
+    if (!match) {
+      out.push(raw);
+      continue;
     }
-  } catch (err) {}
+    const value = match[2].trim().replace(/\s+#.*$/, "").trim();
+    if (!value || value.startsWith("<") || value.startsWith("[[")) {
+      out.push(raw);
+      continue;
+    }
+    const quoted = value.match(/^"([^"]+)"\s*(.*)$/) || value.match(/^'([^']+)'\s*(.*)$/);
+    const bits = quoted ? [quoted[1], quoted[2] || ""] : value.match(/^(\S+)\s*(.*)$/);
+    if (!bits) {
+      missing.push(value);
+      out.push(raw);
+      continue;
+    }
+    const fileValue = bits[1];
+    const extra = bits[2] || "";
+    const resolved = path.isAbsolute(fileValue) ? fileValue : path.join(path.dirname(src), fileValue);
+    let isFile = false;
+    try { isFile = fs.statSync(resolved).isFile(); } catch (err) { isFile = false; }
+    if (!isFile) {
+      missing.push(fileValue);
+      out.push(raw);
+      continue;
+    }
+    try {
+      const copy = uniqueAttachment(dir, path.basename(resolved));
+      fs.copyFileSync(resolved, copy);
+      const name = path.basename(copy);
+      const printed = /\s/.test(name) ? `"${name}"` : name;
+      out.push(`${match[1]} ${printed}${extra ? ` ${extra}` : ""}`);
+    } catch (err) {
+      missing.push(fileValue);
+      out.push(raw);
+    }
+  }
+  fs.writeFileSync(dest, out.join("\n"), "utf8");
+  return { dest, missing };
 }
 
-function importPaths(paths) {
+function importSources(paths) {
   const imported = [];
+  const missing = [];
   const signatures = new Set(listProfiles().map((p) => profileSignature(p.configPath)));
   for (const src of paths) {
     if (!fs.existsSync(src)) continue;
     const sig = profileSignature(src);
     if (sig && signatures.has(sig)) continue;
-    copyAuxiliaryFiles(path.dirname(src));
-    const dest = copyProfile(src);
-    imported.push(dest);
-    if (sig) signatures.add(sig);
+    try {
+      const result = importOneProfile(src);
+      imported.push(result.dest);
+      if (result.missing.length) missing.push({ profile: path.basename(src), files: result.missing });
+      if (sig) signatures.add(sig);
+    } catch (err) {
+      missing.push({ profile: path.basename(src), files: [String(err.message || err)] });
+    }
   }
-  return { profiles: listProfiles(), imported: imported.map((p) => parseProfile(p)).filter(Boolean) };
+  return { profiles: listProfiles(), imported: imported.map((p) => parseProfile(p)).filter(Boolean), missing };
+}
+
+function importPaths(paths) {
+  return importSources(paths);
 }
 
 async function migrateProfiles() {
@@ -509,30 +697,29 @@ async function migrateProfiles() {
     path.join(os.homedir(), "OpenVPN", "config"),
     path.join(app.getPath("appData"), "OpenVPN", "config"),
   ];
-  const signatures = new Set(listProfiles().map((p) => profileSignature(p.configPath)));
-  const imported = [];
+  const sources = [];
   for (const dir of dirs) {
     let files = [];
     try { files = fs.readdirSync(dir).filter((f) => /\.ovpn$/i.test(f)); } catch (err) { continue; }
-    copyAuxiliaryFiles(dir);
-    for (const file of files) {
-      const src = path.join(dir, file);
-      const sig = profileSignature(src);
-      if (!sig || signatures.has(sig)) continue;
-      const dest = copyProfile(src);
-      signatures.add(sig);
-      imported.push(dest);
-    }
+    for (const file of files) sources.push(path.join(dir, file));
   }
-  return { profiles: listProfiles(), imported: imported.map((p) => parseProfile(p)).filter(Boolean) };
+  return importSources(sources);
 }
 
 function deleteProfiles(ids) {
-  const set = new Set(ids || []);
+  const set = new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string"));
   for (const profile of listProfiles()) {
-    if (set.has(profile.id)) {
-      try { fs.unlinkSync(profile.configPath); } catch (err) {}
-    }
+    if (!set.has(profile.id)) continue;
+    const dir = path.dirname(profile.configPath);
+    try {
+      if (dir !== PROFILE_DIR && dir.startsWith(PROFILE_DIR + path.sep)) {
+        const siblings = fs.readdirSync(dir).filter((f) => /\.ovpn$/i.test(f));
+        if (siblings.length <= 1) fs.rmSync(dir, { recursive: true, force: true });
+        else fs.unlinkSync(profile.configPath);
+      } else {
+        fs.unlinkSync(profile.configPath);
+      }
+    } catch (err) {}
   }
   if (set.size) deleteCredentials(Array.from(set));
   if (settings.defaultId && set.has(settings.defaultId)) {
@@ -544,10 +731,10 @@ function deleteProfiles(ids) {
 
 function deleteAllProfiles() {
   try {
-    for (const file of fs.readdirSync(PROFILE_DIR)) {
+    for (const entry of fs.readdirSync(PROFILE_DIR, { withFileTypes: true })) {
       try {
-        const full = path.join(PROFILE_DIR, file);
-        if (fs.statSync(full).isFile()) fs.unlinkSync(full);
+        const full = path.join(PROFILE_DIR, entry.name);
+        fs.rmSync(full, { recursive: true, force: true });
       } catch (err) {}
     }
   } catch (err) {}
@@ -629,13 +816,22 @@ function hideWindow() {
 
 function buildTrayMenu() {
   const recent = Array.isArray(lastTray.recent) ? lastTray.recent.slice(0, 3) : [];
-  const items = recent.map((p) => ({
+  const items = [];
+  if (killSwitchAlert) {
+    items.push({ label: `⚠ ${killSwitchAlert}`, enabled: false });
+    items.push({ label: "重试恢复网络", click: () => { retryKillSwitchRestore(); } });
+    items.push({ type: "separator" });
+  }
+  const recentItems = recent.map((p) => ({
     label: p.name + (p.latency ? `  ·  ${p.latency} ms` : ""),
     click: () => {
       if (win && !win.isDestroyed()) win.webContents.send("tray:connect", p.id);
     },
   }));
-  if (items.length) items.push({ type: "separator" });
+  if (recentItems.length) {
+    items.push(...recentItems);
+    items.push({ type: "separator" });
+  }
   items.push({
     label: lastTray.state === "connected" ? "断开连接" : "连接当前节点",
     click: () => { if (win && !win.isDestroyed()) win.webContents.send("tray:toggle"); },
@@ -649,15 +845,33 @@ function buildTrayMenu() {
 function updateTray(payload) {
   if (payload) lastTray = Object.assign({}, lastTray, payload);
   if (!tray) return;
-  tray.setImage(iconForState(lastTray.state));
-  tray.setToolTip(`Lumen · ${lastTray.label || "未连接"}`);
+  tray.setImage(iconForState(killSwitchAlert ? "needs-admin" : lastTray.state));
+  tray.setToolTip(`Lumen · ${killSwitchAlert || lastTray.label || "未连接"}`);
   tray.setContextMenu(buildTrayMenu());
+}
+
+function broadcastKillSwitchState() {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("killswitch:state", {
+      alert: killSwitchAlert,
+      restoreFailed: !!killSwitch.restoreFailed,
+      locked: !!killSwitch.locked,
+    });
+  }
+}
+
+async function retryKillSwitchRestore() {
+  const result = await killSwitch.retryRestore();
+  killSwitchAlert = result && result.ok ? "" : "网络仍被阻断";
+  updateTray();
+  broadcastKillSwitchState();
+  return result;
 }
 
 function createTray() {
   if (tray) return;
-  tray = new Tray(iconForState(lastTray.state));
-  tray.setToolTip("Lumen · 未连接");
+  tray = new Tray(iconForState(killSwitchAlert ? "needs-admin" : lastTray.state));
+  tray.setToolTip(`Lumen · ${killSwitchAlert || "未连接"}`);
   tray.setContextMenu(buildTrayMenu());
   tray.on("click", () => {
     if (win && !win.isDestroyed()) win.webContents.send("tray:toggle");
@@ -816,7 +1030,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
     },
@@ -827,6 +1041,9 @@ function createWindow() {
   const startHidden = process.argv.includes("--hidden");
   win.once("ready-to-show", () => {
     updateOverlay();
+    if (process.env.LUMEN_DEBUG || process.env.LUMEN_STARTUP) {
+      console.info(`[startup] window ready in ${Date.now() - STARTED_AT} ms`);
+    }
     if (!startHidden) showWindow();
     createTray();
     if (settings.connectOnLaunch && settings.defaultId) {
@@ -855,6 +1072,11 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("file://") && url.split(/[?#]/)[0].endsWith("/renderer/index.html")) return;
+    event.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
   });
   win.webContents.on("before-input-event", (event, input) => {
     if ((input.control || input.meta) && input.key && input.key.toLowerCase() === "r") {
@@ -938,26 +1160,72 @@ function labelForState(state) {
   return labels[state] || "未连接";
 }
 
+function isTrustedIpc(event) {
+  if (!win || win.isDestroyed()) return false;
+  if (!event || event.sender !== win.webContents) return false;
+  let url = "";
+  try { url = event.sender.getURL() || ""; } catch (err) { url = ""; }
+  if (!url) {
+    try { url = (event.senderFrame && event.senderFrame.url) || ""; } catch (err) { url = ""; }
+  }
+  return url.startsWith("file://") && url.split(/[?#]/)[0].endsWith("/renderer/index.html");
+}
+
+function secureHandle(channel, fn) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedIpc(event)) return { ok: false, error: "untrusted_sender" };
+    return fn(event, ...args);
+  });
+}
+
 function registerIpc() {
   ipcMain.on("app:init", (event) => {
-    const profiles = listProfiles();
+    if (!isTrustedIpc(event)) {
+      event.returnValue = { profiles: [], settings: DEFAULT_SETTINGS, win11: WIN11, version: app.getVersion() };
+      return;
+    }
+    // Keep this synchronous path small. Driver/service/engine probes run in app:diagnostics.
     event.returnValue = {
-      profiles,
+      profiles: listProfiles(),
       settings,
       user: os.userInfo().username,
-      openvpn: findOpenVpn(),
-      openvpnVersion: engineVersion(),
-      elevated: isElevated(),
       win11: WIN11,
-      serviceRunning: serviceStatus(),
-      adapterCount: adapterCount(),
       killSwitchRestored,
       killSwitchLocked: killSwitch.locked,
+      killSwitchRestoreFailed: !!killSwitch.restoreFailed || !!killSwitchAlert,
+      killSwitchAlert,
       version: app.getVersion(),
     };
   });
 
-  ipcMain.handle("engine:connect", async (event, { id, credentials, overrides }) => {
+  secureHandle("app:diagnostics", async () => {
+    const [openvpnVersion, elevated, serviceRunning, adapterCountValue] = await Promise.all([
+      engineVersionAsync(),
+      isElevatedAsync(),
+      serviceStatusAsync(),
+      adapterCountAsync(),
+    ]);
+    return {
+      openvpn: findOpenVpn(),
+      openvpnVersion,
+      elevated,
+      serviceRunning,
+      adapterCount: adapterCountValue,
+    };
+  });
+
+  secureHandle("engine:connect", async (event, payload) => {
+    if (!payload || typeof payload !== "object" || typeof payload.id !== "string") {
+      return { ok: false, state: "no-config", message: "无效的连接请求。" };
+    }
+    const id = payload.id;
+    const credentials = payload.credentials && typeof payload.credentials === "object"
+      ? {
+          username: String(payload.credentials.username || "").slice(0, 256),
+          password: String(payload.credentials.password || "").slice(0, 1024),
+        }
+      : null;
+    const overrides = payload.overrides && typeof payload.overrides === "object" ? payload.overrides : null;
     const profile = profileById(id);
     if (!profile) return { ok: false, state: "no-config", message: "配置文件不存在。" };
     try {
@@ -965,17 +1233,33 @@ function registerIpc() {
         // Routes may already be locked for another server. Relock around the new host
         // so DNS can resolve it before the physical default routes are removed again.
         if (killSwitch.locked && killSwitch.serverHost && killSwitch.serverHost !== profile.host) {
-          await killSwitch.unlock();
+          const unlocked = await killSwitch.unlock();
+          if (!unlocked.ok && unlocked.restoreFailed) {
+            killSwitchAlert = "网络仍被阻断";
+            settings.killSwitch = false;
+            saveSettings();
+            updateTray();
+            broadcastKillSwitchState();
+            const restoreError = new Error(unlocked.message || "Kill Switch 路由恢复失败。");
+            restoreError.state = "needs-admin";
+            throw restoreError;
+          }
         }
         if (!killSwitch.locked) {
           const locked = await killSwitch.lock(profile.host);
           if (!locked.ok) {
+            if (locked.restoreFailed) killSwitchAlert = "网络仍被阻断";
             settings.killSwitch = false;
             saveSettings();
+            updateTray();
+            broadcastKillSwitchState();
             const lockError = new Error(locked.message || "Kill Switch 路由锁定失败。");
             lockError.state = "needs-admin";
             throw lockError;
           }
+          killSwitchAlert = "";
+          updateTray();
+          broadcastKillSwitchState();
         }
       }
       const stored = credentials && credentials.username ? credentials : getCredential(id);
@@ -994,49 +1278,73 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle("engine:disconnect", async () => {
+  secureHandle("engine:disconnect", async () => {
     if (engine) await engine.disconnect();
     return true;
   });
 
-  ipcMain.handle("engine:credentials", (event, credentials) => {
+  secureHandle("engine:credentials", (event, credentials) => {
     if (engine) engine.provideCredentials(credentials || {});
     return true;
   });
 
-  ipcMain.handle("engine:challenge", (event, response) => {
+  secureHandle("engine:challenge", (event, response) => {
     if (engine) engine.provideChallenge(response);
     return true;
   });
 
-  ipcMain.handle("killswitch:set", async (event, payload) => {
-    const enabled = !!(payload && payload.enabled);
+  secureHandle("killswitch:set", async (event, payload) => {
+    if (!payload || typeof payload !== "object") return { ok: false, message: "无效的请求。" };
+    const enabled = payload.enabled === true;
     if (enabled) {
-      const profile = (payload && payload.id ? profileById(payload.id) : null)
+      const profile = (typeof payload.id === "string" && payload.id ? profileById(payload.id) : null)
         || (engine && engine.currentProfile)
         || profileById(settings.defaultId)
         || listProfiles()[0];
       if (!profile) return { ok: false, message: "没有可用于锁定路由的配置。" };
       const result = await killSwitch.lock(profile.host);
-      if (!result.ok) return result;
+      if (!result.ok) {
+        if (result.restoreFailed) killSwitchAlert = "网络仍被阻断";
+        updateTray();
+        broadcastKillSwitchState();
+        return result;
+      }
+      killSwitchAlert = "";
       settings.killSwitch = true;
       saveSettings();
+      updateTray();
+      broadcastKillSwitchState();
       return result;
     }
     const result = await killSwitch.unlock();
     settings.killSwitch = false;
     saveSettings();
+    killSwitchAlert = result && result.ok ? "" : "网络仍被阻断";
+    updateTray();
+    broadcastKillSwitchState();
     return result;
   });
 
-  ipcMain.handle("killswitch:status", () => killSwitch.status());
+  secureHandle("killswitch:status", () => killSwitch.status());
 
-  ipcMain.handle("runtime:repair", async (event, options) => {
-    try { if (engine) await engine.disconnect(); } catch (err) {}
-    return repairRuntime(options || {});
+  secureHandle("killswitch:restore", async () => {
+    const result = await retryKillSwitchRestore();
+    if (result && result.ok) {
+      settings.killSwitch = false;
+      saveSettings();
+    }
+    return result;
   });
 
-  ipcMain.handle("runtime:status", () => ({
+  secureHandle("runtime:repair", async (event, options) => {
+    const safe = options && typeof options === "object"
+      ? { installDrivers: options.installDrivers !== false, restartService: options.restartService === true }
+      : {};
+    try { if (engine) await engine.disconnect(); } catch (err) {}
+    return repairRuntime(safe);
+  });
+
+  secureHandle("runtime:status", () => ({
     openvpn: findOpenVpn(),
     bundled: fs.existsSync(bundledOpenVpnPath()),
     elevated: isElevated(),
@@ -1044,7 +1352,7 @@ function registerIpc() {
     adapterCount: adapterCount(),
   }));
 
-  ipcMain.handle("profiles:import", async () => {
+  secureHandle("profiles:import", async () => {
     const result = await dialog.showOpenDialog(win, {
       title: "导入 OpenVPN 配置",
       properties: ["openFile", "multiSelections"],
@@ -1054,9 +1362,9 @@ function registerIpc() {
     return importPaths(result.filePaths);
   });
 
-  ipcMain.handle("profiles:migrate", async () => migrateProfiles());
+  secureHandle("profiles:migrate", async () => migrateProfiles());
 
-  ipcMain.handle("profiles:ping", async (event, items) => {
+  secureHandle("profiles:ping", async (event, items) => {
     const result = {};
     const list = Array.isArray(items) ? items.slice(0, 16) : [];
     await Promise.all(list.map((item) => new Promise((resolve) => {
@@ -1078,27 +1386,30 @@ function registerIpc() {
     return result;
   });
 
-  ipcMain.handle("profiles:delete", (event, ids) => deleteProfiles(ids || []));
-  ipcMain.handle("profiles:delete-all", () => deleteAllProfiles());
-  ipcMain.handle("profiles:open-config", (event, id) => {
+  secureHandle("profiles:delete", (event, ids) => deleteProfiles(ids || []));
+  secureHandle("profiles:delete-all", () => deleteAllProfiles());
+  secureHandle("profiles:open-config", (event, id) => {
+    if (typeof id !== "string") return false;
     const profile = profileById(id);
     return profile ? openInEditor(profile.configPath) : false;
   });
-  ipcMain.handle("profiles:open-folder", () => {
+  secureHandle("profiles:open-folder", () => {
     shell.openPath(PROFILE_DIR).catch(() => {});
     return true;
   });
 
-  ipcMain.handle("credentials:save", (event, payload) => {
-    if (!payload || !payload.id) return false;
-    return saveCredential(payload.id, payload.username, payload.password);
+  secureHandle("credentials:save", (event, payload) => {
+    if (!payload || typeof payload !== "object" || typeof payload.id !== "string") return false;
+    const username = String(payload.username || "").slice(0, 256);
+    const password = String(payload.password || "").slice(0, 1024);
+    return saveCredential(payload.id, username, password);
   });
-  ipcMain.handle("credentials:delete", (event, id) => {
-    deleteCredentials(id ? [id] : null);
+  secureHandle("credentials:delete", (event, id) => {
+    deleteCredentials(typeof id === "string" ? [id] : null);
     return true;
   });
 
-  ipcMain.handle("settings:update", (event, patch) => {
+  secureHandle("settings:update", (event, patch) => {
     const safe = {};
     if (patch && typeof patch === "object") {
       if (typeof patch.notifications === "boolean") safe.notifications = patch.notifications;
@@ -1116,7 +1427,7 @@ function registerIpc() {
     return settings;
   });
 
-  ipcMain.handle("app:set-theme", (event, theme) => {
+  secureHandle("app:set-theme", (event, theme) => {
     try {
       nativeTheme.themeSource = theme === "system" ? "system" : theme === "dark" ? "dark" : "light";
       settings.theme = theme;
@@ -1128,18 +1439,18 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle("app:hide", () => { hideWindow(); return true; });
-  ipcMain.handle("app:show", () => { showWindow(); return true; });
-  ipcMain.handle("app:quit", () => { quitApp(); return true; });
-  ipcMain.handle("app:relaunch-elevated", () => relaunchElevated());
+  secureHandle("app:hide", () => { hideWindow(); return true; });
+  secureHandle("app:show", () => { showWindow(); return true; });
+  secureHandle("app:quit", () => { quitApp(); return true; });
+  secureHandle("app:relaunch-elevated", () => relaunchElevated());
 
-  ipcMain.handle("notification:show", (event, payload) => {
+  secureHandle("notification:show", (event, payload) => {
     if (!settings.notifications) return false;
     try {
       if (!Notification.isSupported()) return false;
       const notification = new Notification({
-        title: (payload && payload.title) || "Lumen",
-        body: (payload && payload.body) || "",
+        title: String((payload && payload.title) || "Lumen").slice(0, 120),
+        body: String((payload && payload.body) || "").slice(0, 500),
         icon: path.join(__dirname, "assets", "lumen.ico"),
         silent: false,
       });
@@ -1152,11 +1463,18 @@ function registerIpc() {
   });
 
   ipcMain.on("tray:update", (event, payload) => {
-    updateTray(payload || {});
+    if (!isTrustedIpc(event)) return;
+    const safe = payload && typeof payload === "object" ? payload : {};
+    updateTray({
+      state: typeof safe.state === "string" ? safe.state : lastTray.state,
+      label: typeof safe.label === "string" ? safe.label.slice(0, 80) : lastTray.label,
+      recent: Array.isArray(safe.recent) ? safe.recent.slice(0, 3) : lastTray.recent,
+    });
   });
 
   ipcMain.on("app:log", (event, line) => {
-    if (process.env.LUMEN_DEBUG) console.log("[renderer]", line);
+    if (!isTrustedIpc(event)) return;
+    if (process.env.LUMEN_DEBUG) console.log("[renderer]", String(line || "").slice(0, 2000));
   });
 }
 
@@ -1174,7 +1492,11 @@ app.whenReady().then(async () => {
   try {
     const restored = await killSwitch.restoreOnStartup();
     killSwitchRestored = !!restored.restored;
-    if (killSwitchRestored) {
+    if (restored.restoreFailed) {
+      killSwitchAlert = "网络仍被阻断";
+      settings.killSwitch = false;
+      saveSettings();
+    } else if (killSwitchRestored) {
       settings.killSwitch = false;
       saveSettings();
     }
@@ -1183,7 +1505,11 @@ app.whenReady().then(async () => {
     const profile = profileById(settings.defaultId) || listProfiles()[0];
     if (profile) {
       const locked = await killSwitch.lock(profile.host);
-      if (!locked.ok) {
+      if (!locked.ok && locked.restoreFailed) {
+        killSwitchAlert = "网络仍被阻断";
+        settings.killSwitch = false;
+        saveSettings();
+      } else if (!locked.ok) {
         settings.killSwitch = false;
         saveSettings();
       }
@@ -1198,6 +1524,7 @@ app.whenReady().then(async () => {
   setupEngine();
   createWindow();
   createTray();
+  updateTray();
   nativeTheme.on("updated", updateOverlay);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

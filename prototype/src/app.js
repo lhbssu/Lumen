@@ -17,7 +17,7 @@
 
   const native = window.lumenNative && window.lumenNative.isNative ? window.lumenNative : null;
   const nativeMode = !!native;
-  const nativeInit = native && native.init ? native.init : {};
+  const nativeInit = Object.assign({}, native && native.init ? native.init : {});
   if (nativeMode) {
     document.documentElement.classList.add("native");
     if (nativeInit.win11 === false) document.documentElement.classList.add("no-mica");
@@ -155,6 +155,8 @@
   let trayExited = false;
   let logDarkOverride = null;
   let nativeError = "";
+  let killSwitchAlert = "";
+  let sessionFlags = null;
   let protocolDirty = false;
   let protocolProfileId = null;
   let nativeAuthPending = false;
@@ -406,7 +408,7 @@
   }
 
   function updateProto() {
-    $("#badgeText").textContent = `${protocol.transport} · ${protocol.port} · ${protocol.cipher}`;
+    $("#badgeText").textContent = "连接详情";
     $("#protoSeg").querySelectorAll("[data-proto]").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.proto === protocol.transport));
     });
@@ -443,13 +445,25 @@
 
   function currentProtocolOverrides() {
     if (!protocolDirty) return null;
-    return {
-      transport: protocol.transport,
-      port: protocol.port,
-      cipher: protocol.cipher,
-      tls: protocol.tls,
-      compress: protocol.compress,
-    };
+    const server = currentServer();
+    if (!server) return null;
+    const overrides = {};
+    if (protocol.transport && protocol.transport !== (server.proto || "UDP").toUpperCase()) {
+      overrides.transport = protocol.transport;
+    }
+    if (Number(protocol.port) !== Number(server.port || 1194)) {
+      overrides.port = Number(protocol.port);
+    }
+    if (protocol.cipher !== (server.cipher || "自动协商")) {
+      overrides.cipher = protocol.cipher;
+    }
+    if (protocol.tls !== (server.tls || "自动")) {
+      overrides.tls = protocol.tls;
+    }
+    if (protocol.compress !== (server.compress || "关闭")) {
+      overrides.compress = protocol.compress;
+    }
+    return Object.keys(overrides).length ? overrides : null;
   }
 
   /* ------------------------- connection UI ------------------------- */
@@ -465,8 +479,9 @@
       return;
     }
     if (currentState === "connected") {
-      const secs = session.startedAt ? Math.floor((Date.now() - session.startedAt) / 1000) : 0;
-      el.innerHTML = `本次时长 <span class="mono">${fmtDuration(secs)}</span><span class="dot-sep">·</span><span class="mono">↓ ${session.down.toFixed(1)} Mbps</span><span class="dot-sep">·</span><span class="mono">↑ ${session.up.toFixed(1)} Mbps</span>${nativeMode && nativeLocalIp ? `<span class="dot-sep">·</span><span class="mono">${esc(nativeLocalIp)}</span>` : ""}`;
+      el.innerHTML = nativeMode && nativeLocalIp
+        ? `本机地址 <span class="mono">${esc(nativeLocalIp)}</span>`
+        : "加密隧道已建立";
       return;
     }
     if (currentState === "connecting") {
@@ -501,8 +516,7 @@
       el.innerHTML = `没有活动的网络连接<span class="dot-sep">·</span>上次在线 <span class="mono">14:28:06</span>`;
       return;
     }
-    el.innerHTML = `本次时长 <span class="mono">—</span><span class="dot-sep">·</span><span class="mono">↓ —</span><span class="dot-sep">·</span><span class="mono">↑ —</span>`;
-    if (!server) el.innerHTML = "";
+    el.innerHTML = "";
   }
 
   function nativeReason(state) {
@@ -512,6 +526,57 @@
     if (state === "adapter-error") return "系统没有可用的 TUN/TAP 适配器。";
     if (state === "offline") return "网络不可用，无法到达服务器。";
     return null;
+  }
+
+  function sessionStateLabel(key) {
+    if (currentState !== "connected" || !sessionFlags) return "未连接";
+    const applied = sessionFlags[key] === settings[key];
+    if (settings[key]) return applied ? "当前会话已应用" : "当前会话未应用 · 下次连接生效";
+    return sessionFlags[key] ? "当前会话已启用 · 下次连接生效" : "当前会话未启用";
+  }
+
+  function updateSessionFlagsUI() {
+    $$("[data-session-state]").forEach((el) => {
+      const key = el.dataset.sessionState;
+      const label = sessionStateLabel(key);
+      el.textContent = label;
+      if (label === "当前会话已应用") el.className = "row__state is-applied";
+      else if (label.includes("下次连接生效")) el.className = "row__state is-pending";
+      else el.className = "row__state";
+    });
+  }
+
+  function setKillSwitchAlert(message) {
+    killSwitchAlert = String(message || "");
+    const alert = $("#ksAlert");
+    if (!alert) return;
+    alert.hidden = !killSwitchAlert;
+    if (killSwitchAlert) $("#ksAlertText").textContent = killSwitchAlert;
+  }
+
+  async function retryKillSwitchRestore() {
+    if (!nativeMode || !native.restoreKillSwitch) return;
+    showToast("正在恢复网络", "重新写入物理默认路由并核验结果。", "info");
+    try {
+      const result = await native.restoreKillSwitch();
+      if (result && result.ok) {
+        settings.killSwitch = false;
+        syncSettings();
+        savePrefs();
+        setKillSwitchAlert("");
+        addLog("INFO", "net", "Kill Switch restore verified");
+        showToast("网络已恢复", "默认路由已重新写入并通过核验。", "success");
+      } else {
+        const message = (result && result.message) || "默认路由恢复失败，恢复记录已保留。";
+        setKillSwitchAlert(message);
+        addLog("ERROR", "net", message);
+        showToast("恢复失败", message, "error");
+      }
+    } catch (err) {
+      const message = String(err.message || err);
+      setKillSwitchAlert(message);
+      showToast("恢复失败", message, "error");
+    }
   }
 
   function noticeMarkup(state) {
@@ -577,22 +642,24 @@
     const info = STATUS[currentState] || STATUS.disconnected;
     app.dataset.state = currentState;
     $("#connectStatus").textContent = info.label;
-    $("#powerGlyph").innerHTML = `&#x${info.glyph};`;
-    $("#powerBtn").classList.toggle("is-busy", currentState === "connecting");
-    $("#powerBtn").setAttribute("aria-disabled", "false");
-    const canDisconnect = currentState === "connected" || currentState === "reconnecting" || currentState === "connecting";
-    $("#disconnectBtn").hidden = !canDisconnect;
-    $("#disconnectBtn").textContent = currentState === "connecting" ? "取消连接" : "断开";
-    $("#retryBtn").hidden = currentState !== "reconnecting";
+    $("#connectStatusIcon").innerHTML = `&#x${info.glyph};`;
 
-    const powerLabel =
+    const canStop = currentState === "connected" || currentState === "reconnecting" || currentState === "connecting";
+    const action = $("#connectActionBtn");
+    action.classList.toggle("btn--primary", !canStop);
+    action.classList.toggle("btn--secondary", canStop);
+    action.classList.toggle("connect__action--stop", canStop);
+    action.textContent =
       currentState === "connected" ? "断开连接" :
       currentState === "connecting" ? "取消连接" :
+      currentState === "reconnecting" ? "断开连接" :
       currentState === "no-config" ? "导入配置" :
-      currentState === "reconnecting" ? "立即重试" :
       ["auth-failed", "cert-expired", "needs-admin", "adapter-error", "offline"].includes(currentState) ? "重试连接" :
-      `连接到 ${currentServer() ? currentServer().name : "服务器"}`;
-    $("#powerBtn").setAttribute("aria-label", powerLabel);
+      "连接";
+    action.setAttribute("aria-label", action.textContent);
+    $("#retryBtn").hidden = currentState !== "reconnecting";
+    $("#connectMetrics").hidden = currentState !== "connected";
+    updateSessionFlagsUI();
 
     const noConfig = currentState === "no-config" || servers.length === 0;
     $("#connectCluster").hidden = noConfig;
@@ -727,9 +794,14 @@
   }
 
   function updateTraffic() {
-    const rx = currentState === "connected" ? session.rx : 0;
-    const tx = currentState === "connected" ? session.tx : 0;
-    $("#traffic").textContent = `↓ ${fmtBytes(rx)} · ↑ ${fmtBytes(tx)}`;
+    const connected = currentState === "connected";
+    const secs = connected && session.startedAt ? Math.floor((Date.now() - session.startedAt) / 1000) : 0;
+    const duration = $("#metricDuration");
+    const down = $("#metricDown");
+    const up = $("#metricUp");
+    if (duration) duration.textContent = connected ? fmtDuration(secs) : "—";
+    if (down) down.textContent = connected ? `${session.down.toFixed(1)} Mbps` : "—";
+    if (up) up.textContent = connected ? `${session.up.toFixed(1)} Mbps` : "—";
   }
 
   function fmtBytes(bytes) {
@@ -753,6 +825,7 @@
     stopTicker();
     session = { startedAt: 0, down: 0, up: 0, rx: 0, tx: 0, ticks: 0 };
     nativeLastBytes = { rx: 0, tx: 0, at: 0 };
+    sessionFlags = null;
     updateTraffic();
   }
 
@@ -775,6 +848,7 @@
       nativeProfileId = server.id;
       clearConnectTimers();
       resetSession();
+      sessionFlags = { dnsLeak: settings.dnsLeak, ipv4Only: settings.ipv4Only, splitTunnel: settings.splitTunnel };
       setState("connecting");
       addLog("INFO", "engine", `Starting OpenVPN for ${server.name}`);
       native.connect(server.id, null, currentProtocolOverrides()).catch((err) => {
@@ -785,6 +859,7 @@
     }
     clearConnectTimers();
     resetSession();
+    sessionFlags = { dnsLeak: settings.dnsLeak, ipv4Only: settings.ipv4Only, splitTunnel: settings.splitTunnel };
     setState("connecting");
     addLog("INFO", "ui", `Connecting to ${server.name} (${protocol.transport} ${protocol.port})`);
     addLog("INFO", "config", `Configuration loaded: ${server.name}.ovpn`);
@@ -840,11 +915,7 @@
   }
 
   function powerAction() {
-    if (currentState === "connecting") {
-      disconnect();
-      return;
-    }
-    if (currentState === "connected") {
+    if (currentState === "connecting" || currentState === "connected" || currentState === "reconnecting") {
       disconnect();
       return;
     }
@@ -1457,7 +1528,7 @@
       body: `
         <p>Windows 桌面 OpenVPN 客户端。界面按 Fluent 控件习惯构建，信息层级借鉴 Apple HIG 的克制。</p>
         <dl class="dialog__meta">
-          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.5.0"} (build 700)</dd></div>
+          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.6.0"} (build 700)</dd></div>
           <div><dt>引擎</dt><dd>${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}</dd></div>
           <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
           <div><dt>当前配置</dt><dd>${server ? esc(server.name) : "none"}</dd></div>
@@ -1469,7 +1540,7 @@
           label: "复制诊断信息",
           kind: "secondary",
           action: () => {
-            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.5.0"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
+            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.6.0"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
             copyText(text, "诊断信息已复制", "已复制到剪贴板。");
             return true;
           },
@@ -1681,6 +1752,15 @@
   /* ---------------------------- importing -------------------------- */
   let importMode = "";
 
+  function reportMissingAttachments(missing) {
+    if (!Array.isArray(missing) || !missing.length) return;
+    missing.forEach((entry) => {
+      const files = (entry.files || []).join(", ");
+      addLog("WARN", "config", `Missing attachment${files ? "s" : ""} for ${entry.profile}: ${files}`);
+    });
+    showToast("导入完成，部分附件缺失", "缺失的证书/密钥文件不会被静默替换；详情见日志。", "warning");
+  }
+
   function triggerImport(mode) {
     if (nativeMode) {
       native.importProfiles(mode || "").then((result) => {
@@ -1695,6 +1775,7 @@
           if (result.imported && result.imported.length) {
             showToast("已导入", `${result.imported.length} 个配置`, "success");
           }
+          reportMissingAttachments(result.missing);
         }
       }).catch((err) => showToast("导入失败", String(err.message || err), "error"));
       return;
@@ -1764,6 +1845,7 @@
           syncNativeProfiles(result.profiles);
           setPage("servers", { focus: false });
           showToast("迁移完成", result.imported && result.imported.length ? `${result.imported.length} 个新配置` : "没有发现新的 .ovpn", "success");
+          reportMissingAttachments(result.missing);
         }
       }).catch((err) => showToast("迁移失败", String(err.message || err), "error"));
       return;
@@ -2096,20 +2178,34 @@
     $("#helpBtn").setAttribute("aria-expanded", "true");
   }
 
+  function appliedLabel(key) {
+    return currentState === "connected" ? sessionStateLabel(key) : "下次连接生效";
+  }
+
   function openProtoPopover() {
     const server = currentServer();
     const pop = $("#protoPopover");
+    const rx = currentState === "connected" ? session.rx : 0;
+    const tx = currentState === "connected" ? session.tx : 0;
     pop.innerHTML = `
-      <div class="proto-head">连接参数</div>
+      <div class="proto-head">连接详情</div>
       <dl class="proto-list">
+        <div><dt>节点</dt><dd>${server ? esc(server.name) : "—"}</dd></div>
+        <div><dt>累计流量</dt><dd class="mono">↓ ${fmtBytes(rx)} · ↑ ${fmtBytes(tx)}</dd></div>
         <div><dt>传输</dt><dd>${esc(protocol.transport)} · ${esc(protocol.port)}</dd></div>
         <div><dt>加密</dt><dd>${esc(protocol.cipher)}</dd></div>
         <div><dt>TLS</dt><dd>${esc(protocol.tls)}</dd></div>
         <div><dt>压缩</dt><dd>${esc(protocol.compress)}</dd></div>
-        <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
         <div><dt>服务器</dt><dd class="mono">${server ? esc(server.host) : "—"}</dd></div>
+        <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
       </dl>
-      <div class="proto-hint">只读视图。参数来自当前 .ovpn 配置，可在设置 → 协议中修改。</div>`;
+      <div class="proto-section">当前会话</div>
+      <dl class="proto-list">
+        <div><dt>DNS 保护</dt><dd class="proto-state">${appliedLabel("dnsLeak")}</dd></div>
+        <div><dt>仅 IPv4</dt><dd class="proto-state">${appliedLabel("ipv4Only")}</dd></div>
+        <div><dt>分流隧道</dt><dd class="proto-state">${appliedLabel("splitTunnel")}</dd></div>
+      </dl>
+      <div class="proto-hint">协议参数可在设置 → 协议中修改；标注项在下次连接时生效。</div>`;
     openFlyout(pop, $("#protoBadge"), "top", false);
     $("#protoBadge").setAttribute("aria-expanded", "true");
   }
@@ -2302,6 +2398,17 @@
         openChallengeDialog(payload || {});
       });
     }
+    if (native.onKillSwitchState) {
+      native.onKillSwitchState((payload) => {
+        if (!payload) return;
+        setKillSwitchAlert(payload.alert || (payload.restoreFailed ? "网络仍被阻断" : ""));
+        if (payload.restoreFailed) {
+          settings.killSwitch = false;
+          syncSettings();
+          savePrefs();
+        }
+      });
+    }
     native.onCloseRequest(() => {
       if (prefs.closeHintSeen) native.hideToTray();
       else openCloseDialog();
@@ -2333,16 +2440,24 @@
     if (serviceRow) {
       const status = serviceRow.querySelector(".status-inline");
       if (status) {
-        const running = !!nativeInit.serviceRunning;
-        status.innerHTML = `<span class="status-dot${running ? "" : " warn"}"></span>OpenVPN 服务${running ? "运行中" : "未运行"} · openvpnserv2`;
+        if (!nativeInit.diagnosticsLoaded) {
+          status.innerHTML = `<span class="status-dot"></span>正在检测 OpenVPN 服务…`;
+        } else {
+          const running = !!nativeInit.serviceRunning;
+          status.innerHTML = `<span class="status-dot${running ? "" : " warn"}"></span>OpenVPN 服务${running ? "运行中" : "未运行"} · openvpnserv2`;
+        }
       }
     }
     const adapterRow = rows.find((r) => r.querySelector(".row__label") && r.querySelector(".row__label").textContent.trim() === "适配器");
     if (adapterRow) {
       const desc = adapterRow.querySelector(".row__desc");
       if (desc) {
-        const count = Number(nativeInit.adapterCount) || 0;
-        desc.textContent = count > 0 ? `Wintun / TAP 适配器可用 · ${count} 个` : "未检测到 TUN/TAP 适配器";
+        if (!nativeInit.diagnosticsLoaded) {
+          desc.textContent = "正在检测 TUN/TAP 适配器…";
+        } else {
+          const count = Number(nativeInit.adapterCount) || 0;
+          desc.textContent = count > 0 ? `Wintun / TAP 适配器可用 · ${count} 个` : "未检测到 TUN/TAP 适配器";
+        }
       }
     }
     const tfaRow = rows.find((r) => r.querySelector(".row__label") && r.querySelector(".row__label").textContent.trim() === "二次验证");
@@ -2365,7 +2480,7 @@
     if (security && !security.querySelector(".native-note")) {
       const note = document.createElement("p");
       note.className = "native-note";
-      note.textContent = "Kill Switch 通过移除物理默认路由并保留服务器主机路由来阻断泄漏；分流隧道使用 --route-nopull；DNS 泄漏保护使用 --block-outside-dns，仅 IPv4 使用 --block-ipv6。协议改动在下次连接时生效。";
+      note.textContent = "Kill Switch 通过移除物理默认路由并保留服务器主机路由来阻断泄漏；分流隧道忽略服务器推送的路由和 DNS 设置；DNS 泄漏保护使用 --block-outside-dns，仅 IPv4 使用 --block-ipv6。标注项在下次连接时生效。";
       security.appendChild(note);
     }
   }
@@ -2433,7 +2548,7 @@
       if (!item) return;
       hideFlyouts();
       if (item.dataset.help === "docs") openHelpDialog();
-      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.5.0 · build 700", "success");
+      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.6.0 · build 700", "success");
       if (item.dataset.help === "about") openAboutDialog();
     });
 
@@ -2452,9 +2567,9 @@
       }
     });
 
-    $("#powerBtn").addEventListener("click", powerAction);
-    $("#disconnectBtn").addEventListener("click", () => disconnect());
+    $("#connectActionBtn").addEventListener("click", powerAction);
     $("#retryBtn").addEventListener("click", beginConnect);
+    $("#ksRetryBtn").addEventListener("click", retryKillSwitchRestore);
 
     $("#notice").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action]");
@@ -2651,17 +2766,26 @@
           const desired = settings.killSwitch;
           native.setKillSwitch(desired, activeId).then((result) => {
             if (!result || !result.ok) {
-              settings.killSwitch = !desired;
-              el.setAttribute("aria-checked", String(settings.killSwitch));
+              if (result && result.restoreFailed) {
+                settings.killSwitch = false;
+                el.setAttribute("aria-checked", "false");
+                savePrefs();
+                setKillSwitchAlert(result.message || "默认路由恢复失败，恢复记录已保留。");
+                showToast("网络仍被阻断", result.message || "默认路由恢复失败，已保留恢复记录。", "error");
+                return;
+              }
+              settings.killSwitch = false;
+              el.setAttribute("aria-checked", "false");
               savePrefs();
               showToast("Kill Switch 未启用", (result && result.message) || "路由锁定失败。", "error");
               return;
             }
+            if (!desired) setKillSwitchAlert("");
             showToast(desired ? "Kill Switch 已启用" : "网络路由已恢复", desired ? "未加密流量已被默认路由锁定。" : "已恢复系统默认路由。", "success");
             addLog("WARN", "net", `Kill Switch ${desired ? "locked" : "unlocked"}`);
           }).catch((err) => {
-            settings.killSwitch = !desired;
-            el.setAttribute("aria-checked", String(settings.killSwitch));
+            settings.killSwitch = false;
+            el.setAttribute("aria-checked", "false");
             savePrefs();
             showToast("Kill Switch 操作失败", String(err.message || err), "error");
           });
@@ -2682,6 +2806,7 @@
           if (["dnsLeak", "ipv4Only", "splitTunnel", "autoReconnect"].includes(key) && currentState === "connected") {
             showToast("已保存", "该选项将在下次连接时生效。", "info");
           }
+          if (["dnsLeak", "ipv4Only", "splitTunnel"].includes(key)) updateSessionFlagsUI();
         }
         if (key === "killSwitch") {
           addLog("INFO", "ui", `Kill switch ${settings[key] ? "enabled" : "disabled"}`);
@@ -3014,6 +3139,7 @@
       }
     }
   }
+  if (nativeMode) nativeInit.diagnosticsLoaded = false;
   if (servers.some((s) => s.id === prefs.defaultId)) defaultId = prefs.defaultId;
   if (!servers.some((s) => s.id === activeId)) activeId = servers[0] ? servers[0].id : null;
   applyTheme();
@@ -3031,8 +3157,22 @@
   if (nativeMode) {
     setupNativeBridge();
     measureNativeLatency();
+    if (native.diagnostics) {
+      native.diagnostics().then((diag) => {
+        Object.assign(nativeInit, diag || {});
+        nativeInit.diagnosticsLoaded = true;
+        applyNativeRuntimeInfo();
+      }).catch(() => {
+        nativeInit.diagnosticsLoaded = true;
+        applyNativeRuntimeInfo();
+      });
+    }
     setState(servers.length ? "disconnected" : "no-config");
     native.setTheme(prefs.theme);
+    if (nativeInit.killSwitchRestoreFailed) {
+      setKillSwitchAlert(nativeInit.killSwitchAlert || "默认路由恢复失败，恢复记录已保留。");
+      window.setTimeout(() => showToast("网络仍被阻断", "Kill Switch 恢复未完成，恢复记录已保留；可在首页重试。", "error"), 600);
+    }
     if (nativeInit.killSwitchRestored) {
       window.setTimeout(() => showToast("已恢复网络路由", "上次 Kill Switch 未正常退出，默认路由已还原。", "warning"), 900);
     }

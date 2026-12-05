@@ -64,6 +64,7 @@ class KillSwitch {
     this.rootDir = opts.rootDir || process.cwd();
     this.markerPath = path.join(this.rootDir, "killswitch.json");
     this.locked = false;
+    this.restoreFailed = false;
     this.snapshot = null;
     this.serverRoutes = [];
     this.serverHost = "";
@@ -90,6 +91,10 @@ class KillSwitch {
 
   restoreOnStartup() {
     return this._track(() => this._restoreOnStartup());
+  }
+
+  retryRestore() {
+    return this._track(() => this._unlock());
   }
 
   async defaults() {
@@ -134,18 +139,33 @@ class KillSwitch {
   }
 
   async restoreSnapshot(snapshot) {
-    for (const route of snapshot || []) {
-      if (!route || !route.ifIndex || !route.nextHop) continue;
+    const routes = (snapshot || []).filter((route) => route && route.ifIndex && route.nextHop);
+    for (const route of routes) {
       const af = route.af === "IPv6" ? "IPv6" : "IPv4";
       const prefix = af === "IPv6" ? "::/0" : "0.0.0.0/0";
       await ps(`New-NetRoute -AddressFamily ${af} -DestinationPrefix '${prefix}' -InterfaceIndex ${route.ifIndex} -NextHop '${route.nextHop}' -RouteMetric ${Number(route.metric) || 25} -PolicyStore ActiveStore -ErrorAction SilentlyContinue`);
     }
+    if (!routes.length) return { ok: true, attempted: 0, failed: [] };
+
+    // Verify against the live table instead of trusting the command exit code.
+    const current = await this.defaults();
+    const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+    const failed = routes.filter((route) => {
+      const af = route.af === "IPv6" ? "IPv6" : "IPv4";
+      return !current.some((row) => {
+        return row.af === af
+          && Number(row.ifIndex) === Number(route.ifIndex)
+          && same(row.nextHop, route.nextHop);
+      });
+    });
+    return { ok: failed.length === 0, attempted: routes.length, failed };
   }
 
   writeMarker() {
     try {
       fs.writeFileSync(this.markerPath, JSON.stringify({
-        locked: true,
+        locked: this.locked || !!this.snapshot,
+        restoreFailed: !!this.restoreFailed,
         snapshot: this.snapshot,
         serverRoutes: this.serverRoutes,
         serverHost: this.serverHost,
@@ -160,6 +180,13 @@ class KillSwitch {
 
   async _lock(serverHost) {
     if (this.locked) return { ok: true, already: true };
+    if (this.restoreFailed || (this.snapshot && !this.locked)) {
+      return {
+        ok: false,
+        restoreFailed: true,
+        message: "上次默认路由恢复未完成，请先重试恢复网络。",
+      };
+    }
     const routes = await this.defaults();
     if (!routes.length) return { ok: false, message: "没有检测到默认路由。" };
     const physical = routes.filter((r) => !r.isVpn && r.af === "IPv4");
@@ -193,16 +220,29 @@ class KillSwitch {
 
     const leftovers = (await this.defaults()).filter((r) => !r.isVpn);
     if (leftovers.length) {
+      const undo = await this.restoreSnapshot(this.snapshot);
+      if (!undo.ok) {
+        this.locked = false;
+        this.restoreFailed = true;
+        this.writeMarker();
+        return {
+          ok: false,
+          restoreFailed: true,
+          message: "部分默认路由无法移除，恢复也失败；已保留恢复记录。",
+          failed: undo.failed,
+        };
+      }
       for (const item of this.serverRoutes) await this.removeHostRoute(item.ip);
-      await this.restoreSnapshot(this.snapshot);
       this.snapshot = null;
       this.serverRoutes = [];
       this.serverHost = "";
+      this.restoreFailed = false;
       this.removeMarker();
       return { ok: false, message: "部分物理默认路由无法移除，已恢复原状。" };
     }
 
     this.locked = true;
+    this.restoreFailed = false;
     const generation = ++this.generation;
 
     // Fail-closed watcher: remove any default route that does not belong to the VPN adapter.
@@ -231,12 +271,28 @@ class KillSwitch {
     // Let an in-flight watcher pass abort before restoring the default routes.
     while (this.watchBusy) await new Promise((resolve) => setTimeout(resolve, 50));
     if (!this.locked && !this.snapshot) {
+      this.restoreFailed = false;
       this.removeMarker();
       return { ok: true };
     }
+
+    const restore = await this.restoreSnapshot(this.snapshot);
+    if (!restore.ok) {
+      // Keep the snapshot and marker so the user can retry and the next launch can recover.
+      this.locked = false;
+      this.restoreFailed = true;
+      this.writeMarker();
+      return {
+        ok: false,
+        restoreFailed: true,
+        message: "默认路由恢复失败；已保留恢复记录，网络可能仍被阻断。",
+        failed: restore.failed,
+      };
+    }
+
     for (const item of this.serverRoutes || []) await this.removeHostRoute(item.ip);
-    await this.restoreSnapshot(this.snapshot);
     this.locked = false;
+    this.restoreFailed = false;
     this.snapshot = null;
     this.serverRoutes = [];
     this.serverHost = "";
@@ -259,9 +315,21 @@ class KillSwitch {
     this.serverRoutes = marker.serverRoutes || [];
     this.serverHost = marker.serverHost || "";
     this.locked = true;
+    const restore = await this.restoreSnapshot(this.snapshot);
+    if (!restore.ok) {
+      this.locked = false;
+      this.restoreFailed = true;
+      this.writeMarker();
+      return {
+        restored: false,
+        restoreFailed: true,
+        message: "上次 Kill Switch 的默认路由恢复失败；已保留恢复记录，网络可能仍被阻断。",
+        failed: restore.failed,
+      };
+    }
     for (const item of this.serverRoutes) await this.removeHostRoute(item.ip);
-    await this.restoreSnapshot(this.snapshot);
     this.locked = false;
+    this.restoreFailed = false;
     this.snapshot = null;
     this.serverRoutes = [];
     this.serverHost = "";
@@ -271,7 +339,13 @@ class KillSwitch {
   }
 
   status() {
-    return { locked: this.locked, serverHost: this.serverHost, serverRoutes: this.serverRoutes, snapshot: this.snapshot };
+    return {
+      locked: this.locked,
+      restoreFailed: this.restoreFailed,
+      serverHost: this.serverHost,
+      serverRoutes: this.serverRoutes,
+      snapshot: this.snapshot,
+    };
   }
 }
 

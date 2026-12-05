@@ -519,6 +519,7 @@ html[data-theme="hc"] .nav__item[aria-current="page"]::before{background:var(--t
 .btn--danger{color:var(--error);font-weight:400}
 .btn--danger:hover{background:var(--error-soft)}
 .btn--sm{height:28px;padding:0 10px;font-size:13px}
+.btn--lg{height:40px;padding:0 24px;font-size:14px;border-radius:6px}
 .btn--icon{width:32px;padding:0}
 .btn:disabled{opacity:.45}
 .icon-btn{
@@ -644,6 +645,24 @@ html[data-theme="hc"] [role="switch"][aria-checked="true"] .switch::after{backgr
 hr.rule{height:1px;border:0;background:var(--line);margin:0}
 
 /* ============================ connection ========================== */
+.ks-alert{
+  width:min(560px,calc(100% - 32px));
+  margin:16px auto 0;
+  padding:12px 16px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  border:1px solid var(--error-line);
+  border-radius:8px;
+  background:var(--error-soft);
+  text-align:left;
+}
+.ks-alert[hidden]{display:none!important}
+.ks-alert__icon{font-size:20px;color:var(--error);flex:none}
+.ks-alert__body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.ks-alert__body b{font-size:13px;line-height:18px;color:var(--error)}
+.ks-alert__body span{font-size:12px;line-height:16px;color:var(--text-2)}
+
 .connect{
   flex:1;
   min-height:0;
@@ -752,19 +771,44 @@ html[data-theme="hc"] .window[data-state="connected"] .power{
   background:#000000;color:#FFFFFF;border:3px solid #FFFFFF;
 }
 
+.connect__status-icon{
+  font-size:20px;
+  line-height:1;
+  color:var(--text-2);
+  transition:color var(--dur-state);
+}
+[data-state="connected"] .connect__status-icon{color:var(--success)}
+[data-state="connecting"] .connect__status-icon{color:var(--accent)}
+[data-state="reconnecting"] .connect__status-icon{color:var(--warning)}
+[data-state="auth-failed"] .connect__status-icon,
+[data-state="cert-expired"] .connect__status-icon,
+[data-state="needs-admin"] .connect__status-icon,
+[data-state="adapter-error"] .connect__status-icon,
+[data-state="offline"] .connect__status-icon{color:var(--error)}
+
 .connect__server{
-  margin-top:24px;
+  margin-top:10px;
   min-height:20px;
   display:flex;
   align-items:center;
   gap:8px;
-  font-size:14px;
-  line-height:20px;
+  font-size:15px;
+  line-height:22px;
 }
 .connect__server b{font-weight:600}
 .connect__server .country{color:var(--text-2);font-weight:400}
+.connect__metrics{
+  display:flex;
+  justify-content:center;
+  gap:44px;
+  margin-top:28px;
+}
+.connect__metrics[hidden]{display:none!important}
+.metric{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:78px}
+.metric__label{font-size:11px;line-height:14px;letter-spacing:.05em;color:var(--text-3)}
+.metric__value{font-size:18px;line-height:24px;font-variant-numeric:tabular-nums;color:var(--text)}
 .connect__detail{
-  margin-top:6px;
+  margin-top:12px;
   min-height:20px;
   font-size:12px;
   line-height:16px;
@@ -772,12 +816,14 @@ html[data-theme="hc"] .window[data-state="connected"] .power{
 }
 .connect__detail .mono{font-size:12px;color:var(--text)}
 .connect__actions{
-  height:40px;
-  margin-top:8px;
+  height:auto;
+  margin-top:26px;
   display:flex;
-  align-items:flex-start;
-  gap:4px;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
 }
+.connect__action{min-width:176px}
 .connect__actions .text-btn[hidden]{display:none!important}
 .disconnect:hover{color:var(--error)}
 
@@ -1041,6 +1087,10 @@ button.row:active{background:var(--pressed)}
 .row__main{min-width:0}
 .row__label{display:block;font-size:14px;line-height:20px}
 .row__desc{display:block;font-size:12px;line-height:16px;color:var(--text-2);margin-top:1px}
+.row__tag{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--line);border-radius:9px;font-size:10px;line-height:16px;font-weight:400;color:var(--text-3);vertical-align:1px}
+.row__state{display:inline-block;margin-left:8px;font-size:11px;color:var(--text-3)}
+.row__state.is-applied{color:var(--success)}
+.row__state.is-pending{color:var(--warning)}
 .row__control{display:flex;align-items:center;gap:8px;flex:none}
 .row--switch{cursor:pointer}
 .row--danger .row__label{color:var(--error)}
@@ -1246,6 +1296,8 @@ html[data-theme="hc"] .tip{background:#000000;border:2px solid #FFFFFF}
 .proto-list dt{font-size:12px;color:var(--text-2)}
 .proto-list dd{font-size:12px;text-align:right;color:var(--text)}
 .proto-list dd.mono{font-family:var(--font-mono)}
+.proto-section{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;letter-spacing:.05em;color:var(--text-3)}
+.proto-state{color:var(--text-2);font-size:11px}
 .proto-hint{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;line-height:16px;color:var(--text-3)}
 html[data-theme="hc"] .flyout{background:#000000;border:2px solid #FFFFFF}
 
