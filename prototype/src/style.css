@@ -798,6 +798,8 @@ html[data-theme="hc"] .window[data-state="connected"] .power{
 }
 .connect__server b{font-weight:600}
 .connect__server .country{color:var(--text-2);font-weight:400}
+.connect__mode{margin-top:6px;min-height:16px;font-size:11px;line-height:16px;letter-spacing:.03em;color:var(--text-3)}
+.connect__mode.is-udp53{color:var(--accent)}
 .connect__metrics{
   display:flex;
   justify-content:center;

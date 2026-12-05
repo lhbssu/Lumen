@@ -44,12 +44,16 @@ Lumen 是一个面向 Windows 10 / 11 的 OpenVPN 桌面客户端。它把 OpenV
 
 默认开启 **简洁模式**：侧边栏只显示连接、服务器、日志；点击底部“高级”可显示设置页，以及 Kill Switch、分流、2FA、协议编辑与运行环境修复。切回简洁模式后这些入口会再次隐藏，底层功能与安全实现不变。
 
+**默认即最优**：DNS 泄漏保护、阻止 IPv6、断线自动重连默认始终开启，不再作为开关交给用户选择；设置里只保留真正存在取舍的选项（Kill Switch、分流隧道、强制 UDP 53、协议细节、主题与启动偏好）。
+
+**UDP 53**：高级设置中有“强制 UDP 53”，连接时忽略配置里的传输/端口并改写为 UDP 53（服务端需监听 53）。连接页会显示当前是“UDP 53 · 绕过模式”还是普通模式。断开后 10 秒内禁止重连，避免服务端限流；12 秒/30 秒会提示服务器无响应或 TLS 握手停滞。
+
 ## 安全模型
 
 Lumen 不会把“已保护”当成营销文案：
 
 - **Kill Switch 是路由层实现，不是 WFP。** 启用时移除物理默认路由并保留 VPN 服务器主机路由；崩溃后会保持断网，直到下次启动 Lumen 恢复或手动清理标记。它覆盖常见泄漏路径，但不等于完整的主机防火墙策略。
-- **DNS 泄漏保护与仅 IPv4** 通过 OpenVPN 参数实现，并且只对下一次连接生效。
+- **DNS 泄漏保护与阻止 IPv6** 默认始终开启，并通过 OpenVPN 参数实现；不提供关闭开关。
 - **分流隧道不是按应用分流。** 它忽略服务器推送的路由和 DNS 设置，不会替每个进程选择出口。
 - **二次验证需要服务器支持。** 客户端实现了 CRV1 challenge/response，但没有挑战服务器的环境无法完成端到端联调。
 - **没有“零日志”承诺。** 引擎日志、配置与 DPAPI 凭据都保存在 `%APPDATA%\Lumen`，请自行管理。
@@ -64,16 +68,16 @@ Lumen 不会把“已保护”当成营销文案：
 
 从 [Releases](https://github.com/lhbssu/Lumen/releases/latest) 下载单文件便携版：
 
-- `Lumen 1.7.1 Portable.exe` — 便携版，推荐
+- `Lumen 1.7.2 Portable.exe` — 便携版，推荐
 
-> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.1.Portable.exe`。
+> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.2.Portable.exe`。
 
 双击 EXE 并接受 UAC。首次打开可以 **从 OpenVPN 迁移** 现有配置，或 **导入 .ovpn**；选择节点后点中央电源连接。
 
 本地构建后产物位于：
 
 ```text
-desktop\release\Lumen 1.7.1 Portable.exe
+desktop\release\Lumen 1.7.2 Portable.exe
 ```
 
 项目不再提供安装版；便携版每次启动自解压到临时目录，配置与凭据保存在 `%APPDATA%\Lumen`。
@@ -113,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 产物：
 
 ```text
-desktop/release/Lumen 1.7.1 Portable.exe
+desktop/release/Lumen 1.7.2 Portable.exe
 ```
 
 ## 架构

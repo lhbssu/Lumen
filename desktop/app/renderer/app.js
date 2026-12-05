@@ -126,10 +126,11 @@
     autoReconnect: true,
     connectOnLaunch: false,
     simpleMode: true,
+    forceUdp53: false,
     killSwitch: false,
     dnsLeak: true,
     splitTunnel: false,
-    ipv4Only: false,
+    ipv4Only: true,
     twoFactor: false,
   };
   const protocol = { transport: "UDP", port: 1194, cipher: "AES-256-GCM", tls: "1.3", compress: "关闭" };
@@ -165,6 +166,8 @@
   let connectTimers = [];
   let connectHintTimer = null;
   let connectHintTimer2 = null;
+  let connectSawTlsInitial = false;
+  let lastConnectCancelAt = 0;
   let sessionTimer = null;
   let session = { startedAt: 0, down: 0, up: 0, rx: 0, tx: 0, ticks: 0 };
   let trayExited = false;
@@ -428,6 +431,20 @@
       profileBtn.dataset.tip = "未选择配置";
       $("#connectServer").textContent = "未选择服务器";
     }
+    const modeEl = $("#connectMode");
+    if (modeEl) {
+      if (!server || emptyView || !nativeMode) {
+        modeEl.textContent = "";
+        modeEl.className = "connect__mode";
+      } else {
+        const profileUdp53 = isUdp53Profile(server);
+        const isUdp53 = isUdp53Mode(server);
+        modeEl.textContent = settings.forceUdp53
+          ? (profileUdp53 ? "UDP 53 · 绕过模式" : "强制 UDP 53")
+          : (profileUdp53 ? "UDP 53 · 绕过模式" : `${String(server.proto || "UDP").toUpperCase()} ${server.port || 1194} · 普通模式`);
+        modeEl.className = `connect__mode${isUdp53 ? " is-udp53" : ""}`;
+      }
+    }
     updateProto();
     if (currentState !== "no-config") renderDetail();
   }
@@ -474,6 +491,20 @@
         });
       }
     }
+  }
+
+  function isUdp53Profile(server) {
+    return !!server && String(server.proto || "").toUpperCase() === "UDP" && Number(server.port) === 53;
+  }
+
+  function isUdp53Mode(server) {
+    return settings.forceUdp53 || isUdp53Profile(server);
+  }
+
+  function effectiveProtocol() {
+    return settings.forceUdp53
+      ? Object.assign({}, protocol, { transport: "UDP", port: 53 })
+      : protocol;
   }
 
   function noteProtocolChanged() {
@@ -526,7 +557,8 @@
       return;
     }
     if (currentState === "connecting") {
-      el.innerHTML = `正在协商 TLS ${esc(protocol.tls)}<span class="dot-sep">·</span>${esc(protocol.transport)} ${esc(protocol.port)}`;
+      const proto = effectiveProtocol();
+      el.innerHTML = `正在协商 TLS ${esc(proto.tls)}<span class="dot-sep">·</span>${esc(proto.transport)} ${esc(proto.port)}`;
       return;
     }
     if (currentState === "reconnecting") {
@@ -885,21 +917,36 @@
 
   function startConnectHint() {
     clearConnectHint();
+    connectSawTlsInitial = false;
+    const udp53 = isUdp53Mode(currentServer());
     connectHintTimer = window.setTimeout(() => {
       if (currentState !== "connecting") return;
       const detail = $("#connectDetail");
-      if (detail) detail.textContent = "仍在等待服务器完成 TLS 握手…";
-      addLog("WARN", "engine", "TLS handshake still pending after 12s");
+      if (detail) {
+        detail.textContent = connectSawTlsInitial
+          ? "服务器已响应，仍在等待 TLS 握手完成…"
+          : (udp53 ? "未收到服务器响应：UDP 53 可能被封锁，或服务未启动。" : "未收到服务器响应：请检查服务器、端口和网络。");
+      }
+      addLog("WARN", "engine", connectSawTlsInitial
+        ? "TLS handshake still pending after 12s"
+        : (udp53 ? "No server response after 12s (UDP 53 may be blocked)" : "No server response after 12s"));
     }, 12000);
     connectHintTimer2 = window.setTimeout(() => {
       if (currentState !== "connecting") return;
       const detail = $("#connectDetail");
       if (detail) detail.textContent = "连接超时：请取消后等待 10–20 秒再重试，或查看日志。";
-      addLog("ERROR", "engine", "Connection timeout: TLS handshake not completed after 30s");
+      addLog("ERROR", "engine", connectSawTlsInitial
+        ? "Connection timeout: TLS handshake not completed after 30s"
+        : (udp53 ? "Connection timeout: no response from UDP 53 server after 30s" : "Connection timeout: no server response after 30s"));
     }, 30000);
   }
 
   function beginConnect() {
+    if (lastConnectCancelAt && Date.now() - lastConnectCancelAt < 10000) {
+      const wait = Math.max(1, Math.ceil((10000 - (Date.now() - lastConnectCancelAt)) / 1000));
+      showToast("请稍等", `刚断开连接，请再等 ${wait} 秒，避免服务端限流。`, "warning");
+      return;
+    }
     if (!servers.length) {
       setState("no-config");
       setPage("connect");
@@ -966,6 +1013,7 @@
   function disconnect(opts) {
     const options = opts || {};
     const was = currentState;
+    if (["connecting", "reconnecting", "connected"].includes(was)) lastConnectCancelAt = Date.now();
     if (nativeMode) {
       clearConnectTimers();
       resetSession();
@@ -1624,7 +1672,7 @@
       body: `
         <p>Windows 桌面 OpenVPN 客户端。界面按 Fluent 控件习惯构建，信息层级借鉴 Apple HIG 的克制。</p>
         <dl class="dialog__meta">
-          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.1"} (build 700)</dd></div>
+          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.2"} (build 700)</dd></div>
           <div><dt>引擎</dt><dd>${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}</dd></div>
           <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
           <div><dt>当前配置</dt><dd>${server ? esc(server.name) : "none"}</dd></div>
@@ -1636,7 +1684,7 @@
           label: "复制诊断信息",
           kind: "secondary",
           action: () => {
-            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.1"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
+            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.2"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
             copyText(text, "诊断信息已复制", "已复制到剪贴板。");
             return true;
           },
@@ -2321,6 +2369,7 @@
   function openProtoPopover() {
     const server = currentServer();
     const pop = $("#protoPopover");
+    const proto = effectiveProtocol();
     const rx = currentState === "connected" ? session.rx : 0;
     const tx = currentState === "connected" ? session.tx : 0;
     pop.innerHTML = `
@@ -2328,10 +2377,10 @@
       <dl class="proto-list">
         <div><dt>节点</dt><dd>${server ? esc(server.name) : "—"}</dd></div>
         <div><dt>累计流量</dt><dd class="mono">↓ ${fmtBytes(rx)} · ↑ ${fmtBytes(tx)}</dd></div>
-        <div><dt>传输</dt><dd>${esc(protocol.transport)} · ${esc(protocol.port)}</dd></div>
-        <div><dt>加密</dt><dd>${esc(protocol.cipher)}</dd></div>
-        <div><dt>TLS</dt><dd>${esc(protocol.tls)}</dd></div>
-        <div><dt>压缩</dt><dd>${esc(protocol.compress)}</dd></div>
+        <div><dt>传输</dt><dd>${esc(proto.transport)} · ${esc(proto.port)}${settings.forceUdp53 ? " · 强制" : ""}</dd></div>
+        <div><dt>加密</dt><dd>${esc(proto.cipher)}</dd></div>
+        <div><dt>TLS</dt><dd>${esc(proto.tls)}</dd></div>
+        <div><dt>压缩</dt><dd>${esc(proto.compress)}</dd></div>
         <div><dt>服务器</dt><dd class="mono">${server ? esc(server.host) : "—"}</dd></div>
         <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
       </dl>
@@ -2488,6 +2537,7 @@
       const level = String(payload.level || "INFO").toUpperCase();
       const src = payload.source || payload.src || "engine";
       const msg = payload.message || payload.msg || "";
+      if (currentState === "connecting" && /TLS:\s*Initial packet/i.test(msg)) connectSawTlsInitial = true;
       if (msg) addLog(["INFO", "WARN", "ERROR"].includes(level) ? level : "INFO", src, msg);
     });
     native.onBytes((payload) => {
@@ -2618,7 +2668,7 @@
     if (security && !security.querySelector(".native-note")) {
       const note = document.createElement("p");
       note.className = "native-note";
-      note.textContent = "Kill Switch 通过移除物理默认路由并保留服务器主机路由来阻断泄漏；分流隧道忽略服务器推送的路由和 DNS 设置；DNS 泄漏保护使用 --block-outside-dns，仅 IPv4 使用 --block-ipv6。标注项在下次连接时生效。";
+      note.textContent = "Kill Switch 通过移除物理默认路由并保留服务器主机路由来阻断泄漏；分流隧道忽略服务器推送的路由和 DNS 设置。DNS 泄漏保护（--block-outside-dns）、阻止 IPv6（--block-ipv6）与自动重连已默认开启，连接时自动应用。";
       security.appendChild(note);
     }
   }
@@ -2699,7 +2749,7 @@
       if (!item) return;
       hideFlyouts();
       if (item.dataset.help === "docs") openHelpDialog();
-      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.1 · build 700", "success");
+      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.2 · build 700", "success");
       if (item.dataset.help === "about") openAboutDialog();
     });
 
@@ -2949,16 +2999,18 @@
             connectOnLaunch: settings.connectOnLaunch,
             closeHintSeen: prefs.closeHintSeen,
             defaultId,
+            forceUdp53: settings.forceUdp53,
             dnsLeak: settings.dnsLeak,
             ipv4Only: settings.ipv4Only,
             splitTunnel: settings.splitTunnel,
             autoReconnect: settings.autoReconnect,
           });
-          if (["dnsLeak", "ipv4Only", "splitTunnel", "autoReconnect"].includes(key) && currentState === "connected") {
+          if (["forceUdp53", "dnsLeak", "ipv4Only", "splitTunnel", "autoReconnect"].includes(key) && currentState === "connected") {
             showToast("已保存", "该选项将在下次连接时生效。", "info");
           }
           if (["dnsLeak", "ipv4Only", "splitTunnel"].includes(key)) updateSessionFlagsUI();
         }
+        if (key === "forceUdp53") renderIdentity();
         if (key === "killSwitch") {
           addLog("INFO", "ui", `Kill switch ${settings[key] ? "enabled" : "disabled"}`);
         }
@@ -3278,6 +3330,7 @@
       if (typeof nativeInit.settings.killSwitch === "boolean") settings.killSwitch = nativeInit.settings.killSwitch;
       if (typeof nativeInit.settings.autoReconnect === "boolean") settings.autoReconnect = nativeInit.settings.autoReconnect;
       if (typeof nativeInit.settings.simpleMode === "boolean") settings.simpleMode = nativeInit.settings.simpleMode;
+      if (typeof nativeInit.settings.forceUdp53 === "boolean") settings.forceUdp53 = nativeInit.settings.forceUdp53;
       if (["system", "light", "dark"].includes(nativeInit.settings.theme)) prefs.theme = nativeInit.settings.theme;
       if (nativeInit.settings.closeHintSeen) prefs.closeHintSeen = true;
       if (nativeInit.settings.defaultId) prefs.defaultId = nativeInit.settings.defaultId;

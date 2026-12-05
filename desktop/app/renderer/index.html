@@ -807,6 +807,8 @@ html[data-theme="hc"] .window[data-state="connected"] .power{
 }
 .connect__server b{font-weight:600}
 .connect__server .country{color:var(--text-2);font-weight:400}
+.connect__mode{margin-top:6px;min-height:16px;font-size:11px;line-height:16px;letter-spacing:.03em;color:var(--text-3)}
+.connect__mode.is-udp53{color:var(--accent)}
 .connect__metrics{
   display:flex;
   justify-content:center;
@@ -1666,7 +1668,7 @@ html.native.no-mica .titlebar{background:var(--window)}
             <span class="avatar" aria-hidden="true">A</span>
             <span class="account__text"><b>alex@corp</b><small>本地凭据</small></span>
           </button>
-          <div class="sidebar__meta">Lumen 1.7.1 · Windows</div>
+          <div class="sidebar__meta">Lumen 1.7.2 · Windows</div>
           <button class="collapse" id="modeToggleBtn" aria-label="显示设置与高级功能" data-tip="显示设置与高级功能">
             <span class="icon" aria-hidden="true">&#xE713;</span>
             <span class="nav__label" id="modeToggleLabel">高级</span>
@@ -1699,6 +1701,7 @@ html.native.no-mica .titlebar{background:var(--window)}
             </div>
 
             <div class="connect__server" id="connectServer"></div>
+            <div class="connect__mode" id="connectMode"></div>
 
             <div class="connect__metrics" id="connectMetrics" hidden>
               <div class="metric"><span class="metric__label">时长</span><span class="metric__value mono" id="metricDuration">—</span></div>
@@ -1831,10 +1834,6 @@ html.native.no-mica .titlebar{background:var(--window)}
                   <span class="row__main"><span class="row__label">开机启动</span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
-                <button class="row row--switch" role="switch" aria-checked="true" data-setting="autoReconnect">
-                  <span class="row__main"><span class="row__label">自动重连</span></span>
-                  <span class="switch" aria-hidden="true"></span>
-                </button>
                 <button class="row row--switch" role="switch" aria-checked="false" data-setting="connectOnLaunch">
                   <span class="row__main"><span class="row__label">启动即连</span></span>
                   <span class="switch" aria-hidden="true"></span>
@@ -1849,24 +1848,23 @@ html.native.no-mica .titlebar{background:var(--window)}
                   <span class="row__main"><span class="row__label">Kill Switch</span><span class="row__desc">断开时移除物理默认路由，只保留 VPN 服务器主机路由</span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
-                <button class="row row--switch" role="switch" aria-checked="true" data-setting="dnsLeak">
-                  <span class="row__main"><span class="row__label">DNS 泄漏保护<span class="row__tag">下次连接生效</span></span><span class="row__desc">连接时使用 --block-outside-dns<span class="row__state" data-session-state="dnsLeak">未连接</span></span></span>
-                  <span class="switch" aria-hidden="true"></span>
-                </button>
                 <button class="row row--switch" role="switch" aria-checked="false" data-setting="splitTunnel">
                   <span class="row__main"><span class="row__label">分流隧道<span class="row__tag">下次连接生效</span></span><span class="row__desc">忽略服务器推送的路由和 DNS 设置<span class="row__state" data-session-state="splitTunnel">未连接</span></span></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
-                <button class="row row--switch" role="switch" aria-checked="false" data-setting="ipv4Only">
-                  <span class="row__main"><span class="row__label">仅 IPv4<span class="row__tag">下次连接生效</span></span><span class="row__desc">连接时使用 --block-ipv6<span class="row__state" data-session-state="ipv4Only">未连接</span></span></span>
-                  <span class="switch" aria-hidden="true"></span>
-                </button>
+                <div class="row">
+                  <div class="row__main"><div class="row__label">网络保护<span class="row__tag">已默认开启</span></div><div class="row__desc">DNS 泄漏保护（--block-outside-dns）、阻止 IPv6（--block-ipv6）、断线自动重连。这些属于更安全的最优默认，不需要手动选择。</div></div>
+                </div>
               </div>
             </section>
 
             <section class="settings-group">
               <h2 class="group-title">协议</h2>
               <div class="card">
+                <button class="row row--switch" role="switch" aria-checked="false" data-setting="forceUdp53">
+                  <span class="row__main"><span class="row__label">强制 UDP 53<span class="row__tag">下次连接生效</span></span><span class="row__desc">忽略配置里的传输/端口，连接时改写为 UDP 53；服务器必须监听 53</span></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
                 <div class="row">
                   <div class="row__main"><div class="row__label">传输协议</div></div>
                   <div class="seg seg--sm" id="protoSeg" role="group" aria-label="传输协议">

@@ -13,7 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.7.1 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
+| `Lumen 1.7.2 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -31,12 +31,14 @@ The header profile switcher, favorites, default profile, recent list, server sea
 
 - **Kill Switch** — route-based lockdown. On enable, Lumen snapshots the physical default routes, adds a `/32` host route to the VPN server through the physical gateway, removes the physical default routes, and watches every 4 seconds so non-VPN default routes cannot return. The snapshot is stored in `%APPDATA%\Lumen\killswitch.json`. Turning the switch off restores the routes and then verifies the live route table. If verification fails, the snapshot and marker are kept, and the home banner and tray keep showing a blocking warning with a retry action. An unclean exit leaves the marker and the next launch restores the routes before doing anything else. If some default route cannot be removed, Lumen restores the original state and reports failure instead of claiming the switch is active.
 - **Split tunnel** — passes `--route-nopull` and `--pull-filter ignore dhcp-option`, so pushed routes (including `redirect-gateway`) and pushed DNS settings are ignored. Only the VPN internal subnet/host routes remain.
-- **DNS leak protection** — passes `--block-outside-dns`.
-- **IPv4-only** — passes `--block-ipv6`.
+- **DNS leak protection** — `--block-outside-dns` is always on.
+- **IPv4-only** — `--block-ipv6` is always on.
+- **Optimal defaults** — DNS leak protection, IPv6 blocking and auto-reconnect are not exposed as toggles because the safer setting is always the better choice. Only real trade-offs stay configurable: Kill Switch, split tunnel, forced UDP 53 and the protocol details.
 - **2FA / CRV1** — the engine uses `--auth-retry interact` and `--management-query-passwords`; when the server issues a `CRV1:R,E:...` challenge, Lumen shows a verification-code dialog and replies with OpenVPN's `CRV1::stateId::response` password form. Retries and changed challenge state are handled; the dialog can be dismissed to cancel the connection.
 - **Protocol parameters** — transport (UDP/TCP), port, cipher, TLS minimum and compression are editable in Settings. Changes are applied to a derived runtime config next to the profile, so relative certificate paths keep working; the original `.ovpn` is never modified. Changes apply on the next connection.
 - **Runtime repair** — **修复/重新安装** buttons run the bundled `pnputil` driver packages, `tapctl` adapter checks/creation, and optionally restart `OpenVPNService`. The result and every command are written to the log.
 - **Simple mode** — on by default. Only connect, servers and logs are shown; the sidebar **高级** button reveals Settings and the advanced features above. Switching back hides them again without changing the engine or security layer.
+- **UDP 53 focus** — the advanced protocol card has **强制 UDP 53**, which rewrites the runtime config to UDP/53 without touching the original `.ovpn`. The connect page shows the effective transport/port. A 10-second reconnect cooldown and 12/30-second connection hints reduce server rate-limiting after a failed handshake.
 
 ## Windows behaviour
 
@@ -55,7 +57,7 @@ The header profile switcher, favorites, default profile, recent list, server sea
 - **Kill Switch is route-based, not WFP.** It removes physical default routes and blocks non-VPN defaults, so it covers ordinary leak paths; it is not a full WFP/no-network-on-failure policy. A crash leaves the machine fail-closed until Lumen is launched again (or the marker is removed and routes restored manually). If the physical network changes while it is on (for example Wi-Fi to Ethernet), toggle Kill Switch off and on so the VPN server host route is rebuilt on the new interface.
 - **Split tunnel is not per-application routing.** It ignores server-pushed routes; it does not decide which apps use the tunnel via an interface binding policy.
 - **2FA requires server support.** The client implements CRV1 challenge/response, but this cannot be live-tested against a server that does not issue a challenge.
-- **DNS leak protection and IPv4-only apply on the next connection**, not to an already-connected tunnel.
+- **DNS leak protection and IPv6 blocking are applied when the tunnel starts.** They are always on, so an already-connected tunnel uses whatever the current session started with.
 - **Automatic driver install** depends on Windows driver signing and the bundled `pnputil`/`tapctl` versions; restricted machines may still require a manual reinstall.
 - The app is **not code-signed**. Windows SmartScreen may warn on first launch.
 - Running a Chromium UI elevated is a security trade-off. For daily use, keep profile files trusted and close the app when not needed.
@@ -91,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.7.1 Portable.exe   单文件便携版（唯一发布形态）
+desktop/release/Lumen 1.7.2 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
 The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.

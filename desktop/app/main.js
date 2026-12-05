@@ -38,9 +38,10 @@ const DEFAULT_SETTINGS = {
   connectOnLaunch: false,
   closeHintSeen: false,
   simpleMode: true,
+  forceUdp53: false,
   defaultId: null,
   dnsLeak: true,
-  ipv4Only: false,
+  ipv4Only: true,
   splitTunnel: false,
   killSwitch: false,
   autoReconnect: true,
@@ -77,6 +78,11 @@ let killSwitch = new KillSwitch({ rootDir: APP_DATA });
 let killSwitchRestored = false;
 let killSwitchAlert = "";
 let settings = settingsStore.load();
+// Network protection is intentionally always on: these are strictly safer defaults,
+// so they are not exposed as user choices.
+settings.dnsLeak = true;
+settings.ipv4Only = true;
+settings.autoReconnect = true;
 let profileMeta = profileMetaStore.load();
 let lastTray = { state: "disconnected", label: "未连接", recent: [] };
 let lastWindowState = "disconnected";
@@ -1412,7 +1418,10 @@ function registerIpc() {
         }
       }
       const stored = credentials && credentials.username ? credentials : getCredential(id);
-      const selectedOverrides = overrides || getProfileOverrides(id);
+      const baseOverrides = overrides || getProfileOverrides(id);
+      const selectedOverrides = settings.forceUdp53
+        ? Object.assign({}, baseOverrides || {}, { transport: "UDP", port: 53 })
+        : baseOverrides;
       const runtimeProfile = createRuntimeConfig(profile, selectedOverrides);
       if (overrides) {
         const entry = profileMeta.profiles[id] || {};
@@ -1644,10 +1653,8 @@ function registerIpc() {
       if (typeof patch.connectOnLaunch === "boolean") safe.connectOnLaunch = patch.connectOnLaunch;
       if (typeof patch.closeHintSeen === "boolean") safe.closeHintSeen = patch.closeHintSeen;
       if (typeof patch.simpleMode === "boolean") safe.simpleMode = patch.simpleMode;
-      if (typeof patch.dnsLeak === "boolean") safe.dnsLeak = patch.dnsLeak;
-      if (typeof patch.ipv4Only === "boolean") safe.ipv4Only = patch.ipv4Only;
+      if (typeof patch.forceUdp53 === "boolean") safe.forceUdp53 = patch.forceUdp53;
       if (typeof patch.splitTunnel === "boolean") safe.splitTunnel = patch.splitTunnel;
-      if (typeof patch.autoReconnect === "boolean") safe.autoReconnect = patch.autoReconnect;
       if (typeof patch.defaultId === "string" || patch.defaultId === null) safe.defaultId = patch.defaultId;
     }
     saveSettings(safe);
