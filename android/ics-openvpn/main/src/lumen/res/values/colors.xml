@@ -1,0 +1,11 @@
+<resources>
+    <color name="lumen_bg">#FF101010</color>
+    <color name="lumen_card">#FF181818</color>
+    <color name="lumen_card_hover">#FF222222</color>
+    <color name="lumen_text">#FFF5F5F5</color>
+    <color name="lumen_text_secondary">#FFA1A1A1</color>
+    <color name="lumen_accent">#FF46A8FF</color>
+    <color name="lumen_green">#FF72CF83</color>
+    <color name="lumen_amber">#FFFFC760</color>
+    <color name="lumen_divider">#FF2B2B2B</color>
+</resources>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Lumen does not enumerate installed apps or read shared storage. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+
+    <application
+        android:theme="@style/Theme.Lumen"
+        android:allowBackup="false"
+        tools:replace="android:theme,android:allowBackup">
+        <activity
+            android:name="com.lumen.android.MainActivity"
+            android:screenOrientation="unspecified"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true"
+            tools:ignore="DiscouragedApi">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/x-openvpn-profile" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="de.blinkt.openvpn.LaunchVPN"
+            tools:node="merge"
+            tools:replace="android:exported"
+            android:exported="false" />
+        <activity
+            android:name="de.blinkt.openvpn.activities.DisconnectVPN"
+            android:theme="@style/blinkt.dialog" />
+        <service
+            android:name=".api.ExternalOpenVPNService"
+            android:exported="false"
+            tools:node="replace" />
+    </application>
+</manifest>

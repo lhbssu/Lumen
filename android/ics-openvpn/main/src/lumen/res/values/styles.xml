@@ -1,0 +1,20 @@
+<resources>
+    <style name="Theme.Lumen" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/lumen_bg</item>
+        <item name="android:statusBarColor">@color/lumen_bg</item>
+        <item name="android:navigationBarColor">@color/lumen_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">@color/lumen_accent</item>
+    </style>
+
+    <style name="blinkt.dialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@color/lumen_card</item>
+        <item name="android:colorAccent">@color/lumen_accent</item>
+        <item name="android:textColorPrimary">@color/lumen_text</item>
+        <item name="android:statusBarColor">@color/lumen_bg</item>
+        <item name="android:navigationBarColor">@color/lumen_bg</item>
+    </style>
+</resources>

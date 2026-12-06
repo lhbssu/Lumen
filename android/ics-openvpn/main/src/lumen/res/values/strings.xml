@@ -1,0 +1,12 @@
+<resources>
+    <string name="app">Lumen</string>
+    <string name="lumen_tagline">轻量、克制的 OpenVPN 客户端</string>
+    <string name="lumen_disconnected">未连接</string>
+    <string name="lumen_connect">连接</string>
+    <string name="lumen_disconnect">断开连接</string>
+    <string name="lumen_import">导入 .ovpn 配置</string>
+    <string name="lumen_servers">服务器</string>
+    <string name="lumen_logs">日志</string>
+    <string name="lumen_advanced">高级</string>
+    <string name="lumen_simple">简洁模式</string>
+</resources>

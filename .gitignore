@@ -31,3 +31,13 @@ killswitch.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Android build output (sources are tracked under android/ics-openvpn)
+android/ics-openvpn/local.properties
+android/ics-openvpn/.gradle/
+android/ics-openvpn/build/
+android/ics-openvpn/main/build/
+android/ics-openvpn/main/.cxx/
+android/release/
+*.apk
+*.aab

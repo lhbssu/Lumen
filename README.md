@@ -48,6 +48,12 @@ Lumen 是一个面向 Windows 10 / 11 的 OpenVPN 桌面客户端。它把 OpenV
 
 **UDP 53**：高级设置中有“强制 UDP 53”，连接时忽略配置里的传输/端口并改写为 UDP 53（服务端需监听 53）。连接页会显示当前是“UDP 53 · 绕过模式”还是普通模式。断开后可立即重连；12 秒/30 秒会提示服务器无响应或 TLS 握手停滞。
 
+## Android 测试版
+
+`android/` 是同一套简洁界面的手机端：原生界面 + Android 系统 `VpnService` + ics-openvpn 引擎，支持导入单文件 `.ovpn`、强制 UDP 53、分流隧道、日志与流量统计。
+
+当前为 **测试版**：已在 Android 15 模拟器上完成真实 UDP 53 连接、网页访问、实时速率与断开验证；真机后台保活和系统“始终开启 VPN”组合仍待验证。安装包在 Releases 的 [Lumen Android 1.0.0（测试版）](https://github.com/lhbssu/Lumen/releases/tag/android-v1.0.0-test) 中，源码与构建说明见 [`android/README.md`](android/README.md)。
+
 ## 安全模型
 
 Lumen 不会把“已保护”当成营销文案：

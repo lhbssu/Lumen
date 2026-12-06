@@ -1,0 +1,29 @@
+name: Lumen Android
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/lumen-android.yml"
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.14904198" "cmake;4.0.2"
+      - name: Install native tooling
+        run: sudo apt-get update && sudo apt-get install -y swig ninja-build
+      - name: Compile Java sources
+        working-directory: android/ics-openvpn
+        run: ./gradlew :main:compileLumenOvpn2DebugJavaWithJavac --console=plain
+      - name: Unit tests
+        working-directory: android/ics-openvpn
+        run: ./gradlew :main:testLumenOvpn2DebugUnitTest --tests "com.lumen.android.*" --console=plain
