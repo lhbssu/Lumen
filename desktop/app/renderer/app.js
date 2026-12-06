@@ -167,7 +167,6 @@
   let connectHintTimer = null;
   let connectHintTimer2 = null;
   let connectSawTlsInitial = false;
-  let lastConnectCancelAt = 0;
   let sessionTimer = null;
   let session = { startedAt: 0, down: 0, up: 0, rx: 0, tx: 0, ticks: 0 };
   let trayExited = false;
@@ -934,7 +933,7 @@
     connectHintTimer2 = window.setTimeout(() => {
       if (currentState !== "connecting") return;
       const detail = $("#connectDetail");
-      if (detail) detail.textContent = "连接超时：请取消后等待 10–20 秒再重试，或查看日志。";
+      if (detail) detail.textContent = "连接超时：请取消后重试，或查看日志。";
       addLog("ERROR", "engine", connectSawTlsInitial
         ? "Connection timeout: TLS handshake not completed after 30s"
         : (udp53 ? "Connection timeout: no response from UDP 53 server after 30s" : "Connection timeout: no server response after 30s"));
@@ -942,11 +941,6 @@
   }
 
   function beginConnect() {
-    if (lastConnectCancelAt && Date.now() - lastConnectCancelAt < 10000) {
-      const wait = Math.max(1, Math.ceil((10000 - (Date.now() - lastConnectCancelAt)) / 1000));
-      showToast("请稍等", `刚断开连接，请再等 ${wait} 秒，避免服务端限流。`, "warning");
-      return;
-    }
     if (!servers.length) {
       setState("no-config");
       setPage("connect");
@@ -1013,7 +1007,6 @@
   function disconnect(opts) {
     const options = opts || {};
     const was = currentState;
-    if (["connecting", "reconnecting", "connected"].includes(was)) lastConnectCancelAt = Date.now();
     if (nativeMode) {
       clearConnectTimers();
       resetSession();
@@ -1672,7 +1665,7 @@
       body: `
         <p>Windows 桌面 OpenVPN 客户端。界面按 Fluent 控件习惯构建，信息层级借鉴 Apple HIG 的克制。</p>
         <dl class="dialog__meta">
-          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.2"} (build 700)</dd></div>
+          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.3"} (build 700)</dd></div>
           <div><dt>引擎</dt><dd>${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}</dd></div>
           <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
           <div><dt>当前配置</dt><dd>${server ? esc(server.name) : "none"}</dd></div>
@@ -1684,7 +1677,7 @@
           label: "复制诊断信息",
           kind: "secondary",
           action: () => {
-            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.2"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
+            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.3"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
             copyText(text, "诊断信息已复制", "已复制到剪贴板。");
             return true;
           },
@@ -2749,7 +2742,7 @@
       if (!item) return;
       hideFlyouts();
       if (item.dataset.help === "docs") openHelpDialog();
-      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.2 · build 700", "success");
+      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.3 · build 700", "success");
       if (item.dataset.help === "about") openAboutDialog();
     });
 

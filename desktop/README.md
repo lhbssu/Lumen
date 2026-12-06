@@ -13,7 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.7.2 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
+| `Lumen 1.7.3 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -38,7 +38,7 @@ The header profile switcher, favorites, default profile, recent list, server sea
 - **Protocol parameters** — transport (UDP/TCP), port, cipher, TLS minimum and compression are editable in Settings. Changes are applied to a derived runtime config next to the profile, so relative certificate paths keep working; the original `.ovpn` is never modified. Changes apply on the next connection.
 - **Runtime repair** — **修复/重新安装** buttons run the bundled `pnputil` driver packages, `tapctl` adapter checks/creation, and optionally restart `OpenVPNService`. The result and every command are written to the log.
 - **Simple mode** — on by default. Only connect, servers and logs are shown; the sidebar **高级** button reveals Settings and the advanced features above. Switching back hides them again without changing the engine or security layer.
-- **UDP 53 focus** — the advanced protocol card has **强制 UDP 53**, which rewrites the runtime config to UDP/53 without touching the original `.ovpn`. The connect page shows the effective transport/port. A 10-second reconnect cooldown and 12/30-second connection hints reduce server rate-limiting after a failed handshake.
+- **UDP 53 focus** — the advanced protocol card has **强制 UDP 53**, which rewrites the runtime config to UDP/53 without touching the original `.ovpn`. The connect page shows the effective transport/port. There is no reconnect cooldown; 12/30-second connection hints explain a missing server response or a stalled handshake.
 
 ## Windows behaviour
 
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.7.2 Portable.exe   单文件便携版（唯一发布形态）
+desktop/release/Lumen 1.7.3 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
 The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.

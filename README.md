@@ -46,7 +46,7 @@ Lumen 是一个面向 Windows 10 / 11 的 OpenVPN 桌面客户端。它把 OpenV
 
 **默认即最优**：DNS 泄漏保护、阻止 IPv6、断线自动重连默认始终开启，不再作为开关交给用户选择；设置里只保留真正存在取舍的选项（Kill Switch、分流隧道、强制 UDP 53、协议细节、主题与启动偏好）。
 
-**UDP 53**：高级设置中有“强制 UDP 53”，连接时忽略配置里的传输/端口并改写为 UDP 53（服务端需监听 53）。连接页会显示当前是“UDP 53 · 绕过模式”还是普通模式。断开后 10 秒内禁止重连，避免服务端限流；12 秒/30 秒会提示服务器无响应或 TLS 握手停滞。
+**UDP 53**：高级设置中有“强制 UDP 53”，连接时忽略配置里的传输/端口并改写为 UDP 53（服务端需监听 53）。连接页会显示当前是“UDP 53 · 绕过模式”还是普通模式。断开后可立即重连；12 秒/30 秒会提示服务器无响应或 TLS 握手停滞。
 
 ## 安全模型
 
@@ -68,16 +68,16 @@ Lumen 不会把“已保护”当成营销文案：
 
 从 [Releases](https://github.com/lhbssu/Lumen/releases/latest) 下载单文件便携版：
 
-- `Lumen 1.7.2 Portable.exe` — 便携版，推荐
+- `Lumen 1.7.3 Portable.exe` — 便携版，推荐
 
-> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.2.Portable.exe`。
+> GitHub 会把附件名中的空格显示为点，例如 `Lumen.1.7.3.Portable.exe`。
 
 双击 EXE 并接受 UAC。首次打开可以 **从 OpenVPN 迁移** 现有配置，或 **导入 .ovpn**；选择节点后点中央电源连接。
 
 本地构建后产物位于：
 
 ```text
-desktop\release\Lumen 1.7.2 Portable.exe
+desktop\release\Lumen 1.7.3 Portable.exe
 ```
 
 项目不再提供安装版；便携版每次启动自解压到临时目录，配置与凭据保存在 `%APPDATA%\Lumen`。
@@ -117,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 产物：
 
 ```text
-desktop/release/Lumen 1.7.2 Portable.exe
+desktop/release/Lumen 1.7.3 Portable.exe
 ```
 
 ## 架构
