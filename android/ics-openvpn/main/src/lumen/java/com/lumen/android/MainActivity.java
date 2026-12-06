@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
@@ -73,7 +74,6 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     private TextView stateText;
     private TextView stateDetail;
     private TextView serverLine;
-    private TextView modeButton;
     private ImageView stateIcon;
     private TextView durationText;
     private TextView downloadText;
@@ -118,9 +118,19 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         PreferencesDefaults.prepare(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
-        getWindow().getDecorView().setSystemUiVisibility(0);
         tunnel = new TunnelController(this, this);
         setContentView(buildShell());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         handleIntent(getIntent());
         handler.post(ticker);
         requestNotificationPermission();
@@ -137,33 +147,31 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         header.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)));
         LinearLayout names = Ui.column(this);
         names.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 8), 0);
-        TextView appName = Ui.text(this, "Lumen", 19, Ui.TEXT);
-        appName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        profileTitle = Ui.text(this, "", 12, Ui.MUTED);
+        TextView appName = Ui.title(this, "Lumen", 22);
+        profileTitle = Ui.text(this, "", 13, Ui.MUTED);
         profileTitle.setSingleLine(true);
         profileTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         names.addView(appName);
         names.addView(profileTitle);
         header.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        modeButton = Ui.text(this, "", 13, Ui.ACCENT);
-        modeButton.setGravity(Gravity.CENTER);
-        modeButton.setBackgroundResource(R.drawable.lumen_button);
-        modeButton.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        modeButton.setOnClickListener(v -> toggleMode());
-        LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 32));
-        header.addView(modeButton, modeParams);
-
-        TextView help = Ui.text(this, "?", 15, Ui.MUTED);
+        TextView help = Ui.text(this, "?", 15, Ui.TEXT);
         help.setGravity(Gravity.CENTER);
         help.setBackgroundResource(R.drawable.lumen_button);
         help.setOnClickListener(v -> showAbout());
+        Ui.pressable(help);
         LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36));
         helpParams.leftMargin = Ui.dp(this, 8);
         header.addView(help, helpParams);
 
         tabs = Ui.row(this);
-        tabs.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        tabs.setBackgroundResource(R.drawable.lumen_segment_bg);
+        tabs.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+        LinearLayout.LayoutParams tabBarParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+        tabBarParams.leftMargin = Ui.dp(this, 20);
+        tabBarParams.rightMargin = Ui.dp(this, 20);
+        tabBarParams.topMargin = Ui.dp(this, 6);
 
         content = Ui.column(this);
         content.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 24));
@@ -174,8 +182,8 @@ public final class MainActivity extends Activity implements TunnelController.Lis
 
         LinearLayout layout = Ui.column(this);
         layout.addView(header);
-        layout.addView(tabs);
-        layout.addView(Ui.divider(this));
+        layout.addView(tabs, tabBarParams);
+        layout.addView(Ui.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
         layout.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         root.addView(layout);
 
@@ -199,7 +207,6 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         root.requestApplyInsets();
 
         rebuildTabs();
-        updateModeButton();
         setPage("connect");
         return root;
     }
@@ -207,51 +214,35 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     private void rebuildTabs() {
         if (tabs == null) return;
         tabs.removeAllViews();
-        tabs.addView(tab("连接", "connect"), new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
-        tabs.addView(tab("服务器", "servers"), new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
-        tabs.addView(tab("日志", "logs"), new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
-        if (TransportPolicy.advanced(this)) {
-            tabs.addView(tab("设置", "settings"), new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
-        }
+        tabs.addView(tab("连接", "connect"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        tabs.addView(tab("服务器", "servers"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        tabs.addView(tab("日志", "logs"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        tabs.addView(tab("设置", "settings"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
     }
 
     private View tab(String text, String target) {
         LinearLayout item = Ui.column(this);
         item.setGravity(Gravity.CENTER);
         item.setTag(target);
-        TextView label = Ui.text(this, text, 14, Ui.MUTED);
+        TextView label = Ui.text(this, text, 13, Ui.MUTED);
         label.setGravity(Gravity.CENTER);
-        item.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        View bar = new View(this);
-        bar.setBackgroundColor(Ui.ACCENT);
-        bar.setVisibility(View.INVISIBLE);
-        item.addView(bar, new LinearLayout.LayoutParams(Ui.dp(this, 28), Ui.dp(this, 2)));
+        item.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         item.setOnClickListener(v -> setPage(target));
+        Ui.pressable(item);
         return item;
     }
 
-    private void updateModeButton() {
-        if (modeButton != null) modeButton.setText(TransportPolicy.advanced(this) ? "简洁" : "高级");
-    }
-
-    private void toggleMode() {
-        boolean now = !TransportPolicy.advanced(this);
-        TransportPolicy.preferences(this).edit().putBoolean("advanced", now).apply();
-        rebuildTabs();
-        updateModeButton();
-        setPage(now ? "settings" : "connect");
-    }
-
     private void setPage(String next) {
-        if ("settings".equals(next) && !TransportPolicy.advanced(this)) next = "connect";
         page = next;
         for (int i = 0; i < tabs.getChildCount(); i += 1) {
             LinearLayout item = (LinearLayout) tabs.getChildAt(i);
             boolean active = String.valueOf(item.getTag()).equals(page);
             TextView label = (TextView) item.getChildAt(0);
-            label.setTextColor(active ? Ui.ACCENT : Ui.MUTED);
-            label.setTypeface(active ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
-            item.getChildAt(1).setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+            label.setTextColor(active ? Ui.TEXT : Ui.MUTED);
+            label.setTypeface(android.graphics.Typeface.create("sans-serif",
+                    active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL));
+            item.setBackgroundResource(active ? R.drawable.lumen_segment_active : 0);
+            item.setElevation(active ? Ui.dp(this, 1) : 0);
         }
         content.removeAllViews();
         if ("connect".equals(page)) buildConnect();
@@ -261,35 +252,39 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     }
 
     private void buildConnect() {
-        Ui.space(content, 14);
+        Ui.space(content, 20);
         FrameLayout ring = new FrameLayout(this);
         ring.setBackgroundResource(R.drawable.lumen_ring);
+        ring.setElevation(Ui.dp(this, 4));
         LinearLayout center = Ui.column(this);
         center.setGravity(Gravity.CENTER);
         stateIcon = new ImageView(this);
         stateIcon.setImageResource(R.drawable.ic_power);
-        stateText = Ui.text(this, "未连接", 17, Ui.TEXT);
-        stateText.setGravity(Gravity.CENTER);
+        center.addView(stateIcon, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
         progress = new ProgressBar(this);
         progress.setIndeterminate(true);
         progress.setVisibility("connecting".equals(currentState) ? View.VISIBLE : View.GONE);
-        center.addView(stateIcon, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
-        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stateParams.topMargin = Ui.dp(this, 8);
-        center.addView(stateText, stateParams);
-        center.addView(progress, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22));
+        progressParams.topMargin = Ui.dp(this, 8);
+        center.addView(progress, progressParams);
         ring.addView(center, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams ringParams = new LinearLayout.LayoutParams(Ui.dp(this, 158), Ui.dp(this, 158));
+        LinearLayout.LayoutParams ringParams = new LinearLayout.LayoutParams(Ui.dp(this, 176), Ui.dp(this, 176));
         ringParams.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(ring, ringParams);
 
-        stateDetail = Ui.text(this, "", 13, Ui.MUTED);
+        stateText = Ui.title(this, "未连接", 28);
+        stateText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stateParams.topMargin = Ui.dp(this, 26);
+        content.addView(stateText, stateParams);
+
+        stateDetail = Ui.text(this, "", 14, Ui.MUTED);
         stateDetail.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        detailParams.topMargin = Ui.dp(this, 16);
+        detailParams.topMargin = Ui.dp(this, 10);
         content.addView(stateDetail, detailParams);
 
-        serverLine = Ui.text(this, "", 11, Ui.MUTED);
+        serverLine = Ui.text(this, "", 12, Ui.MUTED);
         serverLine.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams serverParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         serverParams.topMargin = Ui.dp(this, 6);
@@ -297,12 +292,12 @@ public final class MainActivity extends Activity implements TunnelController.Lis
 
         connectButton = Ui.button(this, "连接", true);
         connectButton.setOnClickListener(v -> powerAction());
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
-        buttonParams.topMargin = Ui.dp(this, 18);
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56));
+        buttonParams.topMargin = Ui.dp(this, 30);
         content.addView(connectButton, buttonParams);
 
         LinearLayout statsCard = Ui.card(this);
-        statsCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 12));
+        statsCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 14));
         LinearLayout stats = Ui.row(this);
         stats.addView(metric("时长", "00:00:00", "duration"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         stats.addView(metric("下载", "0.0 Mbps", "down"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -311,10 +306,10 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         statsCard.addView(Ui.divider(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
         totalText = Ui.text(this, "本次 0 B ↓ · 0 B ↑", 12, Ui.MUTED);
         totalText.setGravity(Gravity.CENTER);
-        totalText.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
+        totalText.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 2));
         statsCard.addView(totalText);
         LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statsParams.topMargin = Ui.dp(this, 24);
+        statsParams.topMargin = Ui.dp(this, 34);
         content.addView(statsCard, statsParams);
 
         updateStateUi();
@@ -329,6 +324,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         title.setGravity(Gravity.CENTER);
         TextView val = Ui.text(this, value, 18, Ui.TEXT);
         val.setGravity(Gravity.CENTER);
+        val.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         box.addView(title);
         box.addView(val);
         if ("duration".equals(kind)) durationText = val;
@@ -338,8 +334,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     }
 
     private void buildServers() {
-        TextView title = Ui.text(this, "服务器", 28, Ui.TEXT);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView title = Ui.title(this, "服务器", 28);
         content.addView(title);
         content.addView(Ui.text(this, "保存在本机 · 原配置不修改", 14, Ui.MUTED));
         Ui.space(content, 12);
@@ -373,8 +368,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     }
 
     private void buildLogs() {
-        TextView title = Ui.text(this, "日志", 28, Ui.TEXT);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView title = Ui.title(this, "日志", 28);
         content.addView(title);
         content.addView(Ui.text(this, "仅保存在本机；不含用户名、密码和私钥内容。", 14, Ui.MUTED));
         Ui.space(content, 12);
@@ -401,42 +395,53 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     }
 
     private void buildSettings() {
-        TextView title = Ui.text(this, "设置", 28, Ui.TEXT);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView title = Ui.title(this, "设置", 28);
         content.addView(title);
-        content.addView(Ui.text(this, "默认即最优，只保留真正需要选择的选项", 14, Ui.MUTED));
-        content.addView(Ui.label(this, "网络"));
-        LinearCard network = new LinearCard(this);
-        network.addSwitch("强制 UDP 53", "忽略配置里的传输和端口；服务器必须监听 UDP 53", TransportPolicy.forceUdp53(this), (view, checked) -> {
-            TransportPolicy.preferences(this).edit().putBoolean("force_udp53", checked).apply();
-            if ("connected".equals(currentState)) Toast.makeText(this, "将在下次连接生效", Toast.LENGTH_SHORT).show();
-        });
-        network.addDivider();
-        network.addSwitch("分流隧道", "忽略服务器推送的路由与 DNS；只保留 VPN 内部地址", TransportPolicy.splitTunnel(this), (view, checked) -> {
-            TransportPolicy.preferences(this).edit().putBoolean("split_tunnel", checked).apply();
-            if ("connected".equals(currentState)) Toast.makeText(this, "将在下次连接生效", Toast.LENGTH_SHORT).show();
-        });
-        content.addView(network);
+        content.addView(Ui.text(this, "默认即最优；需要更多控制时打开“高级模式”", 14, Ui.MUTED));
+
         content.addView(Ui.label(this, "安全"));
         LinearCard security = new LinearCard(this);
         security.addText("网络保护", "DNS 防泄漏、阻止 IPv6、断线自动重连默认开启。Android 的“始终开启 VPN / 屏蔽未使用 VPN 的连接”可在系统 VPN 设置中启用。");
         content.addView(security);
-        content.addView(Ui.label(this, "协议"));
-        LinearCard protocol = new LinearCard(this);
-        VpnProfile profile = selectedProfile();
-        String port = profile != null && profile.mConnections.length > 0 ? profile.mConnections[0].mServerPort : "1194";
-        protocol.addText("传输与端口", "UDP / " + port + " · " + (TransportPolicy.forceUdp53(this) ? "已强制 UDP 53" : "使用配置文件"));
-        protocol.addDivider();
-        protocol.addButton("编辑节点地址、协议与端口", v -> editProtocol());
-        content.addView(protocol);
+
         content.addView(Ui.label(this, "凭据"));
         LinearCard account = new LinearCard(this);
         account.addButton("管理本机凭据", v -> manageCredentials());
         account.addText("二次验证（自动）", "服务器发起 CRV1 动态挑战时，系统会弹出输入提示。");
         content.addView(account);
+
+        content.addView(Ui.label(this, "高级"));
+        LinearCard advanced = new LinearCard(this);
+        advanced.addSwitch("高级模式", "显示强制 UDP 53、分流隧道与协议编辑；关闭后只保留基础设置。",
+                TransportPolicy.advanced(this), (view, checked) -> {
+                    TransportPolicy.preferences(this).edit().putBoolean("advanced", checked).apply();
+                    Toast.makeText(this, checked ? "已显示高级选项" : "已隐藏高级选项", Toast.LENGTH_SHORT).show();
+                    setPage("settings");
+                });
+        if (TransportPolicy.advanced(this)) {
+            advanced.addDivider();
+            advanced.addSwitch("强制 UDP 53", "忽略配置里的传输和端口；服务器必须监听 UDP 53",
+                    TransportPolicy.forceUdp53(this), (view, checked) -> {
+                        TransportPolicy.preferences(this).edit().putBoolean("force_udp53", checked).apply();
+                        if ("connected".equals(currentState)) Toast.makeText(this, "将在下次连接生效", Toast.LENGTH_SHORT).show();
+                    });
+            advanced.addDivider();
+            advanced.addSwitch("分流隧道", "忽略服务器推送的路由与 DNS；只保留 VPN 内部地址",
+                    TransportPolicy.splitTunnel(this), (view, checked) -> {
+                        TransportPolicy.preferences(this).edit().putBoolean("split_tunnel", checked).apply();
+                        if ("connected".equals(currentState)) Toast.makeText(this, "将在下次连接生效", Toast.LENGTH_SHORT).show();
+                    });
+            advanced.addDivider();
+            VpnProfile profile = selectedProfile();
+            String port = profile != null && profile.mConnections.length > 0 ? profile.mConnections[0].mServerPort : "1194";
+            advanced.addText("传输与端口", "UDP / " + port + " · " + (TransportPolicy.forceUdp53(this) ? "已强制 UDP 53" : "使用配置文件"));
+            advanced.addButton("编辑节点地址、协议与端口", v -> editProtocol());
+        }
+        content.addView(advanced);
+
         content.addView(Ui.label(this, "关于"));
         LinearCard about = new LinearCard(this);
-        about.addText("Lumen Android 1.0.0", "OpenVPN 2.x · VpnService · 无需 Root\n基于 ics-openvpn 0.7.69（GPLv2）。");
+        about.addText("Lumen Android 1.1.0", "OpenVPN 2.x · VpnService · 无需 Root\n基于 ics-openvpn 0.7.69（GPLv2）。");
         about.addButton("系统 VPN 设置", v -> {
             try { startActivity(new Intent("android.net.vpn.SETTINGS")); } catch (Exception e) { Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show(); }
         });
@@ -709,8 +714,8 @@ public final class MainActivity extends Activity implements TunnelController.Lis
             case "connected" -> { title = "已连接"; color = Ui.GREEN; }
             case "connecting" -> { title = "正在连接"; color = Ui.ACCENT; }
             case "auth" -> { title = "需要验证"; color = Ui.AMBER; }
-            case "auth-failed" -> { title = "验证失败"; color = Ui.AMBER; }
-            case "offline" -> { title = "网络不可用"; color = Ui.AMBER; }
+            case "auth-failed" -> { title = "验证失败"; color = Ui.RED; }
+            case "offline" -> { title = "网络不可用"; color = Ui.RED; }
             case "paused" -> { title = "已暂停"; color = Ui.AMBER; }
             default -> title = "未连接";
         }
@@ -772,12 +777,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     private void handleIntent(Intent intent) {
         if (intent != null && intent.getStringExtra("page") != null) {
             String target = intent.getStringExtra("page");
-            if ("logs".equals(target)) {
-                TransportPolicy.preferences(this).edit().putBoolean("advanced", true).apply();
-                rebuildTabs();
-                updateModeButton();
-                setPage("logs");
-            }
+            if ("logs".equals(target)) setPage("logs");
         }
         if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) worker.execute(() -> importProfile(intent.getData()));
     }
@@ -859,8 +859,9 @@ final class LinearCard extends LinearLayout {
     LinearCard(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        setBackgroundResource(R.drawable.lumen_button);
-        setPadding(Ui.dp(context, 16), Ui.dp(context, 14), Ui.dp(context, 16), Ui.dp(context, 14));
+        setBackgroundResource(R.drawable.lumen_card_bg);
+        setElevation(Ui.dp(context, 2));
+        setPadding(Ui.dp(context, 20), Ui.dp(context, 14), Ui.dp(context, 20), Ui.dp(context, 14));
     }
     void addText(String title, String description) {
         addView(Ui.text(getContext(), title, 16, Ui.TEXT));
@@ -885,3 +886,4 @@ final class LinearCard extends LinearLayout {
         addView(button);
     }
 }
+

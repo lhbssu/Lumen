@@ -14,10 +14,10 @@ Lumen 的手机端：沿用桌面版的深色简洁界面与 UDP 53 配置方式
 
 ## 功能
 
-- 连接 / 服务器 / 日志三个主页面；点“高级”进入设置。
+- 连接、服务器、日志、设置四个标签。
+- 高级选项统一放在“设置 → 高级模式”开关后面：强制 UDP 53、分流隧道、协议编辑。
 - 导入单文件 `.ovpn`（证书、私钥、`tls-auth` / `tls-crypt` 需内嵌）。
-- 强制 UDP 53、分流隧道、服务器/端口/协议编辑、用户名密码。
-- 真实引擎状态、时长、上下行速率、累计流量。
+- 用户名密码、真实引擎状态、时长、实时上下行速率、累计流量。
 - 拒绝含脚本、插件、外部 include、管理通道等危险指令的配置。
 - 默认不申请应用列表与共享存储权限；关闭允许备份。
 
@@ -30,12 +30,13 @@ Lumen 的手机端：沿用桌面版的深色简洁界面与 UDP 53 配置方式
 
 ## 安装
 
-从 [Releases](https://github.com/lhbssu/Lumen/releases/tag/android-v1.0.0-test) 下载 `Lumen-Android-1.0.0-test.apk`：
+从 [Releases](https://github.com/lhbssu/Lumen/releases/tag/android-v1.1.0-test) 下载 `Lumen-Android-1.1.0-test.apk`：
 
 1. 传到手机并允许安装未知来源应用。
 2. 打开 Lumen，点“服务器 → 导入 .ovpn 配置”。
 3. 连接页点“连接”，在系统弹窗中允许 VPN。
-4. 若服务器不监听 UDP 53，请勿开启“强制 UDP 53”。
+4. 如需强制 UDP 53、分流或协议编辑，进入“设置 → 高级模式”。
+5. 若服务器不监听 UDP 53，请勿开启“强制 UDP 53”。
 
 ## 构建
 
@@ -45,7 +46,7 @@ Lumen 的手机端：沿用桌面版的深色简洁界面与 UDP 53 配置方式
 powershell -File android/ics-openvpn/build-lumen.ps1
 ```
 
-产物：`android/release/Lumen-Android-1.0.0-test.apk`。
+产物：`android/release/Lumen-Android-1.1.0-test.apk`。
 
 ## 许可
 

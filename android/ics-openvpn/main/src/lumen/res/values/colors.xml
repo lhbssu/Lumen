@@ -1,11 +1,13 @@
 <resources>
-    <color name="lumen_bg">#FF101010</color>
-    <color name="lumen_card">#FF181818</color>
-    <color name="lumen_card_hover">#FF222222</color>
-    <color name="lumen_text">#FFF5F5F5</color>
-    <color name="lumen_text_secondary">#FFA1A1A1</color>
-    <color name="lumen_accent">#FF46A8FF</color>
-    <color name="lumen_green">#FF72CF83</color>
-    <color name="lumen_amber">#FFFFC760</color>
-    <color name="lumen_divider">#FF2B2B2B</color>
+    <color name="lumen_bg">#FFF5F5F7</color>
+    <color name="lumen_card">#FFFFFFFF</color>
+    <color name="lumen_card_hover">#FFF2F2F4</color>
+    <color name="lumen_text">#FF1D1D1F</color>
+    <color name="lumen_text_secondary">#FF6E6E73</color>
+    <color name="lumen_accent">#FF0071E3</color>
+    <color name="lumen_green">#FF34C759</color>
+    <color name="lumen_red">#FFFF3B30</color>
+    <color name="lumen_amber">#FFFF9500</color>
+    <color name="lumen_divider">#FFE5E5EA</color>
+    <color name="lumen_segment">#FFE9E9ED</color>
 </resources>

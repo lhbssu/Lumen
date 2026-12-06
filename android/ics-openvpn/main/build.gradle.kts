@@ -16,8 +16,8 @@ android {
         applicationId = "com.lumen.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0-test"
+        versionCode = 3
+        versionName = "1.1.0-test"
         buildConfigField("boolean", "openvpn3", "false")
     }
 
@@ -90,3 +90,4 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
 }
+

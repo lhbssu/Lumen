@@ -24,9 +24,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $apk = Join-Path $work "main\build\outputs\apk\lumenOvpn2\debug\main-lumen-ovpn2-debug.apk"
 $release = Join-Path (Split-Path $root -Parent) "release"
 New-Item -ItemType Directory -Force $release | Out-Null
-$target = Join-Path $release "Lumen-Android-1.0.0-test.apk"
+$target = Join-Path $release "Lumen-Android-1.1.0-test.apk"
 Copy-Item $apk $target -Force
 $hash = (Get-FileHash $target -Algorithm SHA256).Hash.ToLower()
-[IO.File]::WriteAllText((Join-Path $release "Lumen-Android-SHA256.txt"), "Lumen-Android-1.0.0-test.apk $hash", [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $release "Lumen-Android-SHA256.txt"), "Lumen-Android-1.1.0-test.apk $hash", [Text.Encoding]::ASCII)
 Write-Host "Built $target"
 Write-Host "SHA256 $hash"
+
+
