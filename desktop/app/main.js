@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS = {
   notifications: true,
   autostart: false,
   connectOnLaunch: false,
+  trayClickToggle: false,
   closeHintSeen: false,
   simpleMode: true,
   forceUdp53: false,
@@ -891,8 +892,10 @@ function iconForState(state) {
 function showWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
-  win.show();
+  if (!win.isVisible()) win.show();
+  win.moveTop();
   win.focus();
+  app.focus({ steal: true });
 }
 
 function hideWindow() {
@@ -962,7 +965,11 @@ function createTray() {
   tray.setToolTip(`Lumen · ${killSwitchAlert || "未连接"}`);
   tray.setContextMenu(buildTrayMenu());
   tray.on("click", () => {
-    if (win && !win.isDestroyed()) win.webContents.send("tray:toggle");
+    if (settings.trayClickToggle) {
+      if (win && !win.isDestroyed()) win.webContents.send("tray:toggle");
+    } else {
+      showWindow();
+    }
   });
   tray.on("double-click", showWindow);
 }
@@ -1651,6 +1658,7 @@ function registerIpc() {
       if (typeof patch.notifications === "boolean") safe.notifications = patch.notifications;
       if (typeof patch.autostart === "boolean") safe.autostart = patch.autostart;
       if (typeof patch.connectOnLaunch === "boolean") safe.connectOnLaunch = patch.connectOnLaunch;
+      if (typeof patch.trayClickToggle === "boolean") safe.trayClickToggle = patch.trayClickToggle;
       if (typeof patch.closeHintSeen === "boolean") safe.closeHintSeen = patch.closeHintSeen;
       if (typeof patch.simpleMode === "boolean") safe.simpleMode = patch.simpleMode;
       if (typeof patch.forceUdp53 === "boolean") safe.forceUdp53 = patch.forceUdp53;

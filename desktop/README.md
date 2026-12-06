@@ -13,7 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.7.3 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
+| `Lumen 1.7.4 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -44,7 +44,7 @@ The header profile switcher, favorites, default profile, recent list, server sea
 
 - Native Win11 caption buttons via Electron `titleBarOverlay`; 46×32 hit area, close hover is handled by Windows.
 - Mica window material on Windows 11; solid fallback on Windows 10.
-- Tray icon changes colour by state. Left click connects/disconnects; right click shows recent profiles, show window and exit.
+- Tray icon changes colour by state. Left click opens the window; connect/disconnect are in the tray context menu (a setting can restore left-click toggling).
 - Close button hides to tray. The first close explains this; subsequent closes go straight to tray. Exit from the tray menu.
 - Single instance: a second launch focuses the existing window.
 - Native notifications for connect/disconnect/errors (respects the **连接状态通知** setting; falls back to an in-app toast if the OS cannot show one).
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.7.3 Portable.exe   单文件便携版（唯一发布形态）
+desktop/release/Lumen 1.7.4 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
 The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.
