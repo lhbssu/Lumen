@@ -6,7 +6,7 @@
 
   <p>
     <img alt="Windows" src="https://img.shields.io/badge/Windows%2010%20%7C%2011-1.7.3-0A6CFF">
-    <img alt="Android" src="https://img.shields.io/badge/Android-1.1.0%20test-3DDC84">
+    <img alt="Android" src="https://img.shields.io/badge/Android-1.2.0%20test-3DDC84">
     <img alt="OpenVPN" src="https://img.shields.io/badge/OpenVPN-2.7%20%2F%202.x-EA7E20">
     <img alt="License" src="https://img.shields.io/badge/license-MIT%20%2B%20GPLv2-2EA043">
   </p>
@@ -48,6 +48,7 @@ Lumen 是一个 OpenVPN 客户端，包含两个独立实现：
 ### Android
 
 - 连接、服务器、日志、设置四个标签；高级选项统一放在设置页的“高级模式”开关后面。
+- 默认深色主题；设置中可选择跟随系统、浅色或深色。
 - 导入单文件 `.ovpn`，支持内嵌 `ca`、`cert`、`key`、`tls-auth` / `tls-crypt`。
 - 强制 UDP 53、分流隧道、服务器 / 端口 / 协议编辑、用户名密码。
 - 真实状态、时长、实时上下行速率、累计流量；过滤引擎重复包与配置转储日志。
@@ -61,9 +62,9 @@ Lumen 是一个 OpenVPN 客户端，包含两个独立实现：
 | 平台 | 版本 | 说明 |
 |---|---|---|
 | Windows | [Lumen 1.7.3](https://github.com/lhbssu/Lumen/releases/tag/v1.7.3) | 单文件便携版，免安装 |
-| Android | [Lumen Android 1.1.0（测试版）](https://github.com/lhbssu/Lumen/releases/tag/android-v1.1.0-test) | APK，调试签名，Pre-release |
+| Android | [Lumen Android 1.2.0（测试版）](https://github.com/lhbssu/Lumen/releases/tag/android-v1.2.0-test) | APK，调试签名，Pre-release |
 
-Windows 提供 `Lumen 1.7.3 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`。Android 提供 `Lumen-Android-1.1.0-test.apk` 与 `Lumen-Android-SHA256.txt`。
+Windows 提供 `Lumen 1.7.3 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`。Android 提供 `Lumen-Android-1.2.0-test.apk` 与 `Lumen-Android-SHA256.txt`。
 
 > 两个客户端均未使用商业代码签名。Windows SmartScreen 可能拦截；Android 需允许安装未知来源应用。请只从本仓库 Releases 下载，并核对 SHA256。
 
@@ -80,7 +81,7 @@ Windows 提供 `Lumen 1.7.3 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`
 
 ### Android
 
-1. 安装 `Lumen-Android-1.1.0-test.apk`。
+1. 安装 `Lumen-Android-1.2.0-test.apk`。
 2. 打开“服务器 → 导入 .ovpn 配置”。
 3. 点“连接”，在系统弹窗中允许 VPN。
 4. 如需强制 UDP 53、分流或协议编辑，进入“设置 → 高级模式”。
@@ -117,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 powershell -File android/ics-openvpn/build-lumen.ps1
 ```
 
-产物：`android/release/Lumen-Android-1.1.0-test.apk`。脚本会同步到 ASCII 临时目录构建，规避 AGP 对中文路径的兼容问题。
+产物：`android/release/Lumen-Android-1.2.0-test.apk`。脚本会同步到 ASCII 临时目录构建，规避 AGP 对中文路径的兼容问题。
 
 ## 项目结构
 

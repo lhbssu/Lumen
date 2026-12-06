@@ -13,6 +13,20 @@
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 
+    <style name="Theme.Lumen.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="android:statusBarColor">#FF000000</item>
+        <item name="android:navigationBarColor">#FF000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#FF0A84FF</item>
+        <item name="android:textColorPrimary">#FFF5F5F7</item>
+        <item name="android:textColorSecondary">#FF8E8E93</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+
     <style name="blinkt.dialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:windowBackground">@color/lumen_card</item>
         <item name="android:colorAccent">@color/lumen_accent</item>

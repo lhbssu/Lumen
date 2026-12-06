@@ -2,6 +2,7 @@ package com.lumen.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,6 +16,7 @@ public final class TransportPolicy {
     private static final String SPLIT_TUNNEL = "split_tunnel";
     private static final String ADVANCED = "advanced";
     private static final String LAST_PROFILE = "last_profile";
+    private static final String THEME = "theme";
 
     private TransportPolicy() {}
 
@@ -40,6 +42,26 @@ public final class TransportPolicy {
 
     public static void setLastProfile(Context context, String uuid) {
         preferences(context).edit().putString(LAST_PROFILE, uuid).apply();
+    }
+
+    /** "system", "light" or "dark"; dark is the Lumen default. */
+    public static String themeMode(Context context) {
+        String mode = preferences(context).getString(THEME, "dark");
+        if (!"system".equals(mode) && !"light".equals(mode) && !"dark".equals(mode)) mode = "dark";
+        return mode;
+    }
+
+    public static void setThemeMode(Context context, String mode) {
+        if (!"system".equals(mode) && !"light".equals(mode) && !"dark".equals(mode)) mode = "dark";
+        preferences(context).edit().putString(THEME, mode).apply();
+    }
+
+    public static boolean isDark(Context context) {
+        String mode = themeMode(context);
+        if ("dark".equals(mode)) return true;
+        if ("light".equals(mode)) return false;
+        int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES;
     }
 
     public static String normalizedProtocol(String value) {

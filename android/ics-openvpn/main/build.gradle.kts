@@ -16,8 +16,8 @@ android {
         applicationId = "com.lumen.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.1.0-test"
+        versionCode = 4
+        versionName = "1.2.0-test"
         buildConfigField("boolean", "openvpn3", "false")
     }
 

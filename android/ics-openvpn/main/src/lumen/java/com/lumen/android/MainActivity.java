@@ -113,7 +113,9 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     };
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        setTheme(TransportPolicy.isDark(this) ? R.style.Theme_Lumen_Dark : R.style.Theme_Lumen);
         super.onCreate(savedInstanceState);
+        Ui.applyTheme(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         PreferencesDefaults.prepare(this);
         getWindow().setStatusBarColor(Ui.BG);
@@ -123,11 +125,11 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
-                controller.setSystemBarsAppearance(
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(Ui.dark ? 0 : mask, mask);
             }
-        } else {
+        } else if (!Ui.dark) {
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
@@ -157,7 +159,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
 
         TextView help = Ui.text(this, "?", 15, Ui.TEXT);
         help.setGravity(Gravity.CENTER);
-        help.setBackgroundResource(R.drawable.lumen_button);
+        help.setBackground(Ui.buttonBackground(this, false));
         help.setOnClickListener(v -> showAbout());
         Ui.pressable(help);
         LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36));
@@ -165,7 +167,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         header.addView(help, helpParams);
 
         tabs = Ui.row(this);
-        tabs.setBackgroundResource(R.drawable.lumen_segment_bg);
+        tabs.setBackground(Ui.segmentBackground(this, false));
         tabs.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
         LinearLayout.LayoutParams tabBarParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
@@ -241,7 +243,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
             label.setTextColor(active ? Ui.TEXT : Ui.MUTED);
             label.setTypeface(android.graphics.Typeface.create("sans-serif",
                     active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL));
-            item.setBackgroundResource(active ? R.drawable.lumen_segment_active : 0);
+            item.setBackground(active ? Ui.segmentBackground(this, true) : null);
             item.setElevation(active ? Ui.dp(this, 1) : 0);
         }
         content.removeAllViews();
@@ -254,7 +256,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
     private void buildConnect() {
         Ui.space(content, 20);
         FrameLayout ring = new FrameLayout(this);
-        ring.setBackgroundResource(R.drawable.lumen_ring);
+        ring.setBackground(Ui.ringBackground(this));
         ring.setElevation(Ui.dp(this, 4));
         LinearLayout center = Ui.column(this);
         center.setGravity(Gravity.CENTER);
@@ -394,10 +396,46 @@ public final class MainActivity extends Activity implements TunnelController.Lis
         content.addView(card);
     }
 
+    private View themeSegment() {
+        LinearLayout segment = Ui.row(this);
+        segment.setBackground(Ui.segmentBackground(this, false));
+        segment.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+        String current = TransportPolicy.themeMode(this);
+        String[][] options = {{"跟随系统", "system"}, {"浅色", "light"}, {"深色", "dark"}};
+        for (String[] option : options) {
+            boolean active = option[1].equals(current);
+            LinearLayout item = Ui.column(this);
+            item.setGravity(Gravity.CENTER);
+            TextView label = Ui.text(this, option[0], 13, active ? Ui.TEXT : Ui.MUTED);
+            label.setGravity(Gravity.CENTER);
+            label.setTypeface(android.graphics.Typeface.create("sans-serif",
+                    active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL));
+            item.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            item.setBackground(active ? Ui.segmentBackground(this, true) : null);
+            item.setElevation(active ? Ui.dp(this, 1) : 0);
+            item.setOnClickListener(v -> {
+                TransportPolicy.setThemeMode(this, option[1]);
+                recreate();
+            });
+            Ui.pressable(item);
+            segment.addView(item, new LinearLayout.LayoutParams(0, Ui.dp(this, 34), 1));
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+        params.topMargin = Ui.dp(this, 10);
+        segment.setLayoutParams(params);
+        return segment;
+    }
+
     private void buildSettings() {
         TextView title = Ui.title(this, "设置", 28);
         content.addView(title);
         content.addView(Ui.text(this, "默认即最优；需要更多控制时打开“高级模式”", 14, Ui.MUTED));
+
+        content.addView(Ui.label(this, "外观"));
+        LinearCard appearance = new LinearCard(this);
+        appearance.addText("主题", "默认深色，可跟随系统或手动选择");
+        appearance.addView(themeSegment());
+        content.addView(appearance);
 
         content.addView(Ui.label(this, "安全"));
         LinearCard security = new LinearCard(this);
@@ -441,7 +479,7 @@ public final class MainActivity extends Activity implements TunnelController.Lis
 
         content.addView(Ui.label(this, "关于"));
         LinearCard about = new LinearCard(this);
-        about.addText("Lumen Android 1.1.0", "OpenVPN 2.x · VpnService · 无需 Root\n基于 ics-openvpn 0.7.69（GPLv2）。");
+        about.addText("Lumen Android 1.2.0", "OpenVPN 2.x · VpnService · 无需 Root\n基于 ics-openvpn 0.7.69（GPLv2）。");
         about.addButton("系统 VPN 设置", v -> {
             try { startActivity(new Intent("android.net.vpn.SETTINGS")); } catch (Exception e) { Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show(); }
         });
@@ -859,7 +897,7 @@ final class LinearCard extends LinearLayout {
     LinearCard(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        setBackgroundResource(R.drawable.lumen_card_bg);
+        setBackground(Ui.cardBackground(context));
         setElevation(Ui.dp(context, 2));
         setPadding(Ui.dp(context, 20), Ui.dp(context, 14), Ui.dp(context, 20), Ui.dp(context, 14));
     }
