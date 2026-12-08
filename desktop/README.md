@@ -13,7 +13,7 @@ A working Windows OpenVPN client: the Lumen interface in an Electron shell, driv
 
 | Launcher | Use |
 |---|---|
-| `Lumen 1.7.4 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
+| `Lumen 1.7.5 Portable.exe` | Single-file portable build. Run it directly; it requests elevation. |
 | `desktop\electron\electron.exe desktop\app` | Development launch from source. |
 
 If a normal development launch cannot create the adapter, the app shows **需要管理员权限** with **以管理员身份重启**.
@@ -84,7 +84,7 @@ Refresh the renderer after editing the UI:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1
 ```
 
-Rebuild the two EXEs (Node.js LTS + electron-builder are only build-time tools; the shipped app needs neither):
+Rebuild the portable EXE with Node.js LTS and electron-builder:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
@@ -93,10 +93,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 Artifacts:
 
 ```text
-desktop/release/Lumen 1.7.4 Portable.exe   单文件便携版（唯一发布形态）
+desktop/release/Lumen 1.7.5 Portable.exe   单文件便携版（唯一发布形态）
 ```
 
-The packaging config is in `app/package.json`; it uses the local `desktop/electron` runtime as `electronDist` and sets `requestedExecutionLevel` to `requireAdministrator` so OpenVPN can create the adapter without a separate engine prompt.
+The packaging config in `app/package.json` bundles the local `desktop/electron` runtime. The portable launcher requests administrator permission for OpenVPN and extracts the runtime directly into a per-launch temporary directory, which it removes on exit.
 
 ## Architecture
 

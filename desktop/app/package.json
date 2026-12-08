@@ -1,7 +1,7 @@
 {
   "name": "lumen",
   "productName": "Lumen",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Lumen — Windows OpenVPN client",
   "main": "main.js",
   "author": "Lumen",
@@ -47,7 +47,10 @@
       "artifactName": "Lumen-${version}-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "Lumen ${version} Portable.${ext}"
+      "artifactName": "Lumen ${version} Portable.${ext}",
+      "useZip": true,
+      "unpackDirName": true,
+      "requestExecutionLevel": "admin"
     },
     "publish": {
       "provider": "github",

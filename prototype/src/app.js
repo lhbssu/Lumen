@@ -1666,7 +1666,7 @@
       body: `
         <p>Windows 桌面 OpenVPN 客户端。界面按 Fluent 控件习惯构建，信息层级借鉴 Apple HIG 的克制。</p>
         <dl class="dialog__meta">
-          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.4"} (build 700)</dd></div>
+          <div><dt>版本</dt><dd>${nativeMode && nativeInit.version ? nativeInit.version : "1.7.5"} (build 700)</dd></div>
           <div><dt>引擎</dt><dd>${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}</dd></div>
           <div><dt>适配器</dt><dd>OpenVPN DCO / Wintun</dd></div>
           <div><dt>当前配置</dt><dd>${server ? esc(server.name) : "none"}</dd></div>
@@ -1678,7 +1678,7 @@
           label: "复制诊断信息",
           kind: "secondary",
           action: () => {
-            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.4"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
+            const text = `Lumen ${nativeMode && nativeInit.version ? nativeInit.version : "1.7.5"}\n${nativeMode && nativeInit.openvpnVersion ? nativeInit.openvpnVersion : "OpenVPN 2.7.10"}\nOpenVPN DCO / Wintun\nconfigs=${servers.length}\nstate=${currentState}\nserver=${server ? server.name : "none"}`;
             copyText(text, "诊断信息已复制", "已复制到剪贴板。");
             return true;
           },
@@ -2743,7 +2743,7 @@
       if (!item) return;
       hideFlyouts();
       if (item.dataset.help === "docs") openHelpDialog();
-      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.4 · build 700", "success");
+      if (item.dataset.help === "update") showToast("已是最新版本", "Lumen 1.7.5 · build 700", "success");
       if (item.dataset.help === "about") openAboutDialog();
     });
 

@@ -5,7 +5,7 @@
   真实引擎、真实状态，不伪装连接，不依赖云端。</p>
 
   <p>
-    <img alt="Windows" src="https://img.shields.io/badge/Windows%2010%20%7C%2011-1.7.4-0A6CFF">
+    <img alt="Windows" src="https://img.shields.io/badge/Windows%2010%20%7C%2011-1.7.5-0A6CFF">
     <img alt="Android" src="https://img.shields.io/badge/Android-1.2.0%20test-3DDC84">
     <img alt="OpenVPN" src="https://img.shields.io/badge/OpenVPN-2.7%20%2F%202.x-EA7E20">
     <img alt="License" src="https://img.shields.io/badge/license-MIT%20%2B%20GPLv2-2EA043">
@@ -62,10 +62,10 @@ Lumen 是一个 OpenVPN 客户端，包含两个独立实现：
 
 | 平台 | 版本 | 说明 |
 |---|---|---|
-| Windows | [Lumen 1.7.4](https://github.com/lhbssu/Lumen/releases/tag/v1.7.4) | 单文件便携版，免安装 |
+| Windows | [Lumen 1.7.5](https://github.com/lhbssu/Lumen/releases/tag/v1.7.5) | 单文件便携版，免安装 |
 | Android | [Lumen Android 1.2.0（测试版）](https://github.com/lhbssu/Lumen/releases/tag/android-v1.2.0-test) | APK，调试签名，Pre-release |
 
-Windows 提供 `Lumen 1.7.4 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`。Android 提供 `Lumen-Android-1.2.0-test.apk` 与 `Lumen-Android-SHA256.txt`。
+Windows 提供 `Lumen 1.7.5 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`。Android 提供 `Lumen-Android-1.2.0-test.apk` 与 `Lumen-Android-SHA256.txt`。
 
 > 两个客户端均未使用商业代码签名。Windows SmartScreen 可能拦截；Android 需允许安装未知来源应用。请只从本仓库 Releases 下载，并核对 SHA256。
 
@@ -73,7 +73,7 @@ Windows 提供 `Lumen 1.7.4 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`
 
 ### Windows
 
-1. 下载并运行 `Lumen 1.7.4 Portable.exe`，接受 UAC。
+1. 下载并运行 `Lumen 1.7.5 Portable.exe`，接受 UAC。
 2. 首次打开可“从 OpenVPN 迁移”或“导入 .ovpn”。
 3. 选择节点，点中央电源连接。
 4. 服务器不支持 UDP 53 时，不要开启“强制 UDP 53”。
@@ -109,7 +109,7 @@ cd ..\..
 powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 ```
 
-产物：`desktop/release/Lumen 1.7.4 Portable.exe`。
+产物：`desktop/release/Lumen 1.7.5 Portable.exe`。
 
 ### Android
 
