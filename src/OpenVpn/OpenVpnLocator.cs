@@ -9,6 +9,8 @@ namespace LumenVPN.OpenVpn
     {
         public static string FindExecutable()
         {
+            string bundled = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumenVPN", "openvpn", "bin", "openvpn.exe");
+            if (File.Exists(bundled)) return bundled;
             try
             {
                 using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\OpenVPN", false))
