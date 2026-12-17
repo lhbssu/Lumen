@@ -14,10 +14,13 @@
 
 ## 简介
 
-Lumen 是一个 OpenVPN 客户端，包含两个独立实现：
+[English README](README.en.md)
+
+Lumen 是一个 OpenVPN 客户端，提供以下版本。
 
 - **Windows 桌面版**：Electron 界面 + 内置 OpenVPN 2.7.10，支持 TAP/DCO、托盘、Kill Switch 与运行环境修复。
 - **Android 版**：原生界面 + Android `VpnService` + ics-openvpn（OpenVPN 2.x），无需 Root。
+- **Windows WPF 预览版**：轻量原生窗口，提供深浅主题、macOS 风格连接区和托盘菜单，支持导入 `.ovpn` 和基础连接。预览版目前缺少交互式认证、Kill Switch 和异常恢复。
 
 两端共享同一套设计语言和配置习惯：导入 `.ovpn`、选择节点、连接、看日志。连接状态、字节数和错误均来自真实引擎；没有演示数据，也没有“零日志”“无条件解锁”之类的承诺。
 
@@ -69,6 +72,14 @@ Windows 提供 `Lumen 1.7.5 Portable.exe`，附 `sbom.json` 与 `SHA256SUMS.txt`
 
 > 两个客户端均未使用商业代码签名。Windows SmartScreen 可能拦截；Android 需允许安装未知来源应用。请只从本仓库 Releases 下载，并核对 SHA256。
 
+### Windows WPF 预览版
+
+适用于 Windows 10 / 11 x64，使用 .NET Framework 4.8 或更新版本（如 4.8.1）。完整解压 `Lumen-WPF-Preview-win-x64.zip`，双击 `Start Lumen.vbs`。启动器会检查所需的 .NET Framework，缺少时会弹出中文提示，并可打开微软官方下载页面。该提示由 `Start Lumen.vbs` 提供。安装完成后，重新运行启动器即可。详见 [WPF 预览说明](desktop/NATIVE-WPF-PREVIEW.md)。
+
+打开右上角「设置」，在「语言」中选择「简体中文」或「English」。主界面与托盘菜单会立即切换，选择会保留到下次启动。 In the WPF preview, go to **Settings → Language → English**.
+
+[在 GitHub Releases 下载 WPF 预览版](https://github.com/lhbssu/Lumen/releases/tag/windows-wpf-preview-1)。
+
 ## 快速开始
 
 ### Windows
@@ -111,6 +122,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\package.ps1
 
 产物：`desktop/release/Lumen 1.7.5 Portable.exe`。
 
+### Windows WPF 预览版
+
+在已安装 .NET Framework 4.8 的 Windows x64 上，从仓库根目录运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-native.ps1
+```
+
+发布包为 `dist/Lumen-WPF-Preview-win-x64.zip`，其 SHA-256 校验文件位于 `dist/Lumen-WPF-Preview-SHA256.txt`。
+
 ### Android
 
 需要 JDK 17、Android SDK 37、NDK 30.0.14904198、CMake 4.0.2、Python 3、SWIG 4 与 Ninja。完整说明见 [`android/README.md`](android/README.md)。
@@ -129,8 +150,8 @@ prototype/          单文件 UI 原型与设计规范
 android/            Android 客户端说明
   ics-openvpn/      Android 工程与 ics-openvpn / OpenVPN / OpenSSL 源码
 docs/               README 截图、安全与测试说明
-src/                早期 WPF 尝试，保留作设计参考
-tools/              图标等辅助脚本
+src/                Windows WPF 预览版源码
+tools/              WPF 构建与启动器、图标辅助脚本
 ```
 
 ## 安全模型与边界

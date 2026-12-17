@@ -6,6 +6,8 @@ desktop/app/node_modules/
 desktop/electron/
 desktop/release/
 dist/
+/src/bin/
+/src/obj/
 *.blockmap
 builder-debug.yml
 *.log
