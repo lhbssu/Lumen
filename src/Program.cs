@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Diagnostics;
 using System.Windows;
 
 namespace LumenVPN
@@ -10,27 +11,14 @@ namespace LumenVPN
         [STAThread]
         private static void Main(string[] args)
         {
-            bool engineMode = Array.IndexOf(args, "--engine") >= 0;
-            if (engineMode)
-            {
-                string token = GetOption(args, "--token");
-                try
-                {
-                    OpenVpn.EngineHost.Run(token);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Write("Engine fatal: " + ex);
-                }
-                return;
-            }
-
+            StartupTimestamp = Stopwatch.GetTimestamp();
             bool demo = Array.IndexOf(args, "--demo") >= 0;
             bool autostart = Array.IndexOf(args, "--autostart") >= 0;
             string shot = GetOption(args, "--shot");
 
             bool ownsMutex = false;
             Mutex mutex = null;
+            bool ownsNormalInstance = false;
             if (!demo && string.IsNullOrEmpty(shot))
             {
                 mutex = new Mutex(true, "LumenVPN.SingleInstance", out ownsMutex);
@@ -39,17 +27,17 @@ namespace LumenVPN
                     NativeMethods.ActivateExistingWindow("Lumen VPN");
                     return;
                 }
+                ownsNormalInstance = true;
             }
 
             try
             {
-                System.Windows.Forms.Application.EnableVisualStyles();
-                System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-                App app = new App(demo, autostart, shot);
-                app.Run();
+                App app = new App(demo, autostart, shot, ownsNormalInstance);
+                Environment.ExitCode = app.Run();
             }
             catch (Exception ex)
             {
+                if (demo) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; return; }
                 AppLog.Write("UI fatal: " + ex);
                 MessageBox.Show("Lumen 无法启动。\n\n" + ex.Message, "Lumen VPN",
                     MessageBoxButton.OK, MessageBoxImage.Error);
@@ -63,6 +51,8 @@ namespace LumenVPN
                 }
             }
         }
+
+        internal static long StartupTimestamp;
 
         private static string GetOption(string[] args, string name)
         {

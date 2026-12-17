@@ -1,0 +1,22 @@
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>LumenVPN</AssemblyName>
+    <RootNamespace>LumenVPN</RootNamespace>
+    <ApplicationIcon>Assets\lumen.ico</ApplicationIcon>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <CodePage>65001</CodePage>
+    <ProjectTypeGuids>{60DC8134-EBA5-43B8-BCC9-BB4BC16C2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System;System.Core;System.Xml;System.Security;System.Drawing;System.Windows.Forms;System.IO.Compression;System.Xaml;WindowsBase;PresentationCore;PresentationFramework" />
+    <Compile Include="Program.cs;App.cs;MainWindow.cs;Core\*.cs;Controls\*.cs;OpenVpn\*.cs" Exclude="OpenVpn\EngineClient.cs" />
+    <Page Include="UI\*.xaml" />
+    <EmbeddedResource Include="Assets\lumen.ico"><LogicalName>LumenVPN.Resources.lumen.ico</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="obj\openvpn.zip"><LogicalName>OpenVPN.zip</LogicalName></EmbeddedResource>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
