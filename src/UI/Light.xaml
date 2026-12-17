@@ -50,6 +50,8 @@
     <SolidColorBrush x:Key="DangerBrush" Color="#D83B3B"/>
     <SolidColorBrush x:Key="DangerSoftBrush" Color="#16FF453A"/>
     <SolidColorBrush x:Key="DangerSoftHoverBrush" Color="#24FF453A"/>
+    <SolidColorBrush x:Key="ConnectionTileBrush" Color="#E6F1FF"/>
+    <SolidColorBrush x:Key="ConnectionGlyphBrush" Color="#0068DE"/>
     <SolidColorBrush x:Key="StatusIdleBrush" Color="#A8ACB2"/>
     <SolidColorBrush x:Key="StatusActiveBrush" Color="#1FA864"/>
     <SolidColorBrush x:Key="StatusWarnBrush" Color="#C27A00"/>
