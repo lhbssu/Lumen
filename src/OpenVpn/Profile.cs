@@ -22,7 +22,7 @@ namespace LumenVPN.OpenVpn
         {
             get
             {
-                string endpoint = string.IsNullOrEmpty(RemoteHost) ? "未指定服务器" : RemoteHost;
+                string endpoint = string.IsNullOrEmpty(RemoteHost) ? UiLanguage.Text("NoServer") : RemoteHost;
                 string proto = string.IsNullOrEmpty(Protocol) ? "UDP" : Protocol.ToUpperInvariant();
                 string port = string.IsNullOrEmpty(RemotePort) ? "" : " " + RemotePort;
                 return endpoint + "  ·  " + proto + port;
