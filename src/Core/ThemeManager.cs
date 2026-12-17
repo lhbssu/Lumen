@@ -29,21 +29,15 @@ namespace LumenVPN
         {
             _application = application;
 
-            FontFamily appFont = PickFont(
-                new string[] { "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI" },
-                "Microsoft YaHei UI");
-            FontFamily displayFont = PickFont(
-                new string[] { "SF Pro Display", "Segoe UI Variable Display", "Segoe UI" },
-                "Microsoft YaHei UI");
-            FontFamily monoFont = PickFont(
-                new string[] { "SF Mono", "Cascadia Mono", "Cascadia Code", "Consolas" },
-                "Microsoft YaHei UI");
+            FontFamily appFont = new FontFamily("SF Pro Text, SF Pro Display, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
+            FontFamily displayFont = new FontFamily("SF Pro Display, Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
+            FontFamily monoFont = new FontFamily("SF Mono, Cascadia Mono, Cascadia Code, Consolas, Microsoft YaHei UI");
 
             application.Resources["AppFont"] = appFont;
             application.Resources["DisplayFont"] = displayFont;
             application.Resources["MonoFont"] = monoFont;
 
-            ResourceDictionary controls = (ResourceDictionary)ResourceLoader.LoadXaml("LumenVPN.Resources.Controls.xaml");
+            ResourceDictionary controls = LoadDictionary("Controls");
             application.Resources.MergedDictionaries.Add(controls);
 
             Apply(mode, false);
@@ -59,8 +53,7 @@ namespace LumenVPN
             _mode = mode;
             IsDark = mode == Dark || (mode == System && !SystemUsesLightTheme());
 
-            string resourceName = IsDark ? "LumenVPN.Resources.Dark.xaml" : "LumenVPN.Resources.Light.xaml";
-            ResourceDictionary next = (ResourceDictionary)ResourceLoader.LoadXaml(resourceName);
+            ResourceDictionary next = LoadDictionary(IsDark ? "Dark" : "Light");
 
             if (_themeDictionary != null)
             {
@@ -106,27 +99,10 @@ namespace LumenVPN
             return true;
         }
 
-        private static FontFamily PickFont(string[] preferred, string fallback)
+        private static ResourceDictionary LoadDictionary(string name)
         {
-            HashSet<string> installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (FontFamily family in Fonts.SystemFontFamilies)
-                    installed.Add(family.Source);
-            }
-            catch { }
-
-            string primary = null;
-            for (int i = 0; i < preferred.Length; i++)
-            {
-                if (installed.Contains(preferred[i]))
-                {
-                    primary = preferred[i];
-                    break;
-                }
-            }
-            if (primary == null) primary = preferred[preferred.Length - 1];
-            return new FontFamily(primary + ", " + fallback);
+            return (ResourceDictionary)Application.LoadComponent(new Uri("/LumenVPN;component/UI/" + name + ".xaml", UriKind.Relative));
         }
+
     }
 }

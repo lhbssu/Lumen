@@ -8,6 +8,7 @@ namespace LumenVPN
     public class AppSettings
     {
         public string Theme = "system";
+        public string Language = "zh-CN";
         public bool LaunchAtLogin;
         public bool AutoConnect;
         public bool MinimizeToTray = true;
