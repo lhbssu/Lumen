@@ -4,10 +4,13 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -19,6 +22,7 @@ namespace LumenVPN
         private readonly bool _demo;
         private readonly ObservableCollection<OpenVpn.Profile> _profiles = new ObservableCollection<OpenVpn.Profile>();
         private readonly DispatcherTimer _timer = new DispatcherTimer();
+        private readonly DispatcherTimer _connectTimer = new DispatcherTimer();
         private Process _engine;
         private OpenVpn.Profile _active;
         private DateTime _connectedAt;
@@ -26,6 +30,8 @@ namespace LumenVPN
         private bool _trayReady;
         private long _engineStartedAt;
         private string _lastLogLine;
+        private bool _connectSawTlsInitial;
+        private CancellationTokenSource _speedTest;
 
         public MainWindow(AppSettings settings, bool demo, bool autostart, string shotPath)
         {
@@ -34,7 +40,14 @@ namespace LumenVPN
             InitializeComponent();
             _timer.Interval = TimeSpan.FromSeconds(1);
             _timer.Tick += (s, e) => { if (_active != null) DetailDuration.Text = (DateTime.Now - _connectedAt).ToString(@"hh\:mm\:ss"); };
-            SourceInitialized += (s, e) => { int corner = 2; try { NativeMethods.DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 33, ref corner, sizeof(int)); } catch { } };
+            _connectTimer.Interval = TimeSpan.FromSeconds(1);
+            _connectTimer.Tick += OnConnectTimerTick;
+            SourceInitialized += (s, e) =>
+            {
+                UpdateWindowFrame();
+                HwndSource source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+                source.AddHook(OnWindowMessage);
+            };
             Loaded += (s, e) =>
             {
                 ProfileList.ItemsSource = _profiles;
@@ -120,7 +133,37 @@ namespace LumenVPN
             ThemeSunIcon.Visibility = ThemeManager.IsDark ? Visibility.Collapsed : Visibility.Visible;
             ThemeMoonIcon.Visibility = ThemeManager.IsDark ? Visibility.Visible : Visibility.Collapsed;
         }
-        private void OnThemeChanged(object sender, EventArgs e) { if (IsVisible) Dispatcher.BeginInvoke(new Action(UpdateThemeButton)); }
+        private void OnThemeChanged(object sender, EventArgs e)
+        {
+            UpdateWindowFrame();
+            UpdateThemeButton();
+        }
+
+        private void UpdateWindowFrame()
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero) return;
+
+            int corner = 2;
+            int dark = ThemeManager.IsDark ? 1 : 0;
+            int caption = ThemeManager.IsDark ? 0x101010 : 0xF5F5F5;
+            NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+            NativeMethods.DwmSetWindowAttribute(handle, NativeMethods.DWMWA_CAPTION_COLOR, ref caption, sizeof(int));
+        }
+
+        private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message != NativeMethods.WM_SHOW_LUMEN_WINDOW) return IntPtr.Zero;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!IsVisible) Show();
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+            }));
+            handled = true;
+            return IntPtr.Zero;
+        }
 
         private void InitializeTrayAndEngine()
         {
@@ -142,7 +185,7 @@ namespace LumenVPN
 
         private async void OnConnect(object sender, RoutedEventArgs e)
         {
-            if (_engine != null) { try { _engine.Kill(); } catch { } _engine = null; SetDisconnected(); return; }
+            if (_engine != null) { ResetSpeedTest(); StopEngine(); SetDisconnected(); return; }
             _active = ProfileList.SelectedItem as OpenVpn.Profile;
             if (_active == null) return;
             if (_demo) { HeroTitle.SetResourceReference(TextBlock.TextProperty, "UiDemo"); return; }
@@ -157,20 +200,39 @@ namespace LumenVPN
                 if (string.IsNullOrEmpty(exe)) throw new InvalidOperationException(UiLanguage.Text("MissingEngine"));
                 if (_active.RequiresAuth)
                     throw new InvalidOperationException(UiLanguage.Text("UnsupportedAuth"));
-                _engine = new Process { StartInfo = new ProcessStartInfo(exe, "--config \"" + _active.FilePath + "\" --verb 3 --log \"" + AppPaths.SessionLogFile + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) }, EnableRaisingEvents = true };
-                _engine.OutputDataReceived += (s, a) => Dispatcher.BeginInvoke(new Action(() => HandleOutput(a.Data)));
-                _engine.ErrorDataReceived += (s, a) => Dispatcher.BeginInvoke(new Action(() => HandleOutput(a.Data)));
-                _engine.Exited += (s, a) => Dispatcher.BeginInvoke(new Action(() =>
+                string sessionLog = AppPaths.SessionLogFile;
+                var engine = new Process { StartInfo = new ProcessStartInfo(exe, "--config \"" + _active.FilePath + "\" --verb 3") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) }, EnableRaisingEvents = true };
+                _engine = engine;
+                _lastLogLine = null;
+                var logLock = new object();
+                DataReceivedEventHandler output = (s, a) =>
                 {
-                    if (_active != null && !string.IsNullOrEmpty(_lastLogLine) && _lastLogLine.IndexOf("Initialization Sequence Completed", StringComparison.OrdinalIgnoreCase) < 0)
-                        MessageBox.Show(UiLanguage.Text("EngineStopped"), "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Information);
+                    string line = a.Data;
+                    if (string.IsNullOrEmpty(line)) return;
+                    try { lock (logLock) File.AppendAllText(sessionLog, line + Environment.NewLine); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    Dispatcher.BeginInvoke(new Action(() => { if (_engine == engine) HandleOutput(line); }));
+                };
+                engine.OutputDataReceived += output;
+                engine.ErrorDataReceived += output;
+                engine.Exited += (s, a) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_engine != engine) return;
+                    _engine = null;
+                    engine.Dispose();
+                    bool showStopped = _active != null && !string.IsNullOrEmpty(_lastLogLine) && !_timer.IsEnabled;
                     SetDisconnected();
+                    if (showStopped)
+                        MessageBox.Show(UiLanguage.Text("EngineStopped"), "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Information);
                 }));
                 _engineStartedAt = Stopwatch.GetTimestamp();
                 _engine.Start(); _engine.BeginOutputReadLine(); _engine.BeginErrorReadLine();
+                _connectSawTlsInitial = false;
+                _connectTimer.Start();
                 if (_tray != null) _tray.SetState(VpnState.Connecting, null);
             }
-            catch (Exception ex) { _active = null; SetDisconnected(); MessageBox.Show(ex.Message, "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex) { StopEngine(); SetDisconnected(); MessageBox.Show(ex.Message, "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Warning); }
             await Task.CompletedTask;
         }
 
@@ -178,6 +240,25 @@ namespace LumenVPN
         {
             if (string.IsNullOrEmpty(line)) return;
             _lastLogLine = line;
+            if (line.IndexOf("TLS: Initial packet from", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                _connectSawTlsInitial = true;
+                AppLog.Write("OpenVPN received initial TLS packet; waiting for handshake");
+            }
+            if (line.IndexOf("CreateFile failed on ovpn-dco device", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                AppLog.Write("OpenVPN could not open the DCO adapter. Another VPN session may already be using it.");
+                StopEngine();
+                SetDisconnected();
+                MessageBox.Show("无法打开 DCO 网络设备。请先断开其他 OpenVPN / Lumen 客户端中的 VPN 连接后重试。如果仍失败，请检查 DCO 驱动状态。",
+                    "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (line.IndexOf("process restarting", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                SetConnecting();
+                if (_tray != null) _tray.SetState(VpnState.Connecting, null);
+            }
             if (line.IndexOf("AUTH_FAILED", StringComparison.OrdinalIgnoreCase) >= 0 || line.IndexOf("private key password", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 try { _engine.Kill(); } catch { }
@@ -186,8 +267,11 @@ namespace LumenVPN
             }
             if (line.Contains("Initialization Sequence Completed"))
             {
+                _connectTimer.Stop();
                 _connectedAt = DateTime.Now;
                 _timer.Start();
+                SpeedTestButton.IsEnabled = true;
+                SpeedTestStatus.SetResourceReference(TextBlock.TextProperty, "UiSpeedTestReady");
                 HeroTitle.SetResourceReference(TextBlock.TextProperty, "UiConnected");
                 ConnectButtonText.SetResourceReference(TextBlock.TextProperty, "UiDisconnect");
                 DetailStateBadgeText.SetResourceReference(TextBlock.TextProperty, "UiOnline");
@@ -200,8 +284,42 @@ namespace LumenVPN
             }
         }
 
+        private void OnConnectTimerTick(object sender, EventArgs e)
+        {
+            if (_engine == null || _engine.HasExited)
+            {
+                _connectTimer.Stop();
+                return;
+            }
+
+            double elapsed = (Stopwatch.GetTimestamp() - _engineStartedAt) / (double)Stopwatch.Frequency;
+            if (elapsed >= 30)
+            {
+                _connectTimer.Stop();
+                string reason = _connectSawTlsInitial
+                    ? "服务器已响应，但 TLS 握手在 30 秒内未完成。请检查配置、证书或服务器状态。"
+                    : "30 秒内未收到服务器响应。请检查服务器、端口和网络连接。";
+                AppLog.Write("OpenVPN connection timeout: " + reason);
+                StopEngine();
+                SetDisconnected();
+                MessageBox.Show(reason, "Lumen VPN", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string hint = _connectSawTlsInitial ? "等待 TLS 握手…" : "等待服务器响应…";
+            if (elapsed >= 12 && EngineStatusText.Text != hint)
+            {
+                EngineStatusText.Text = hint;
+                AppLog.Write(_connectSawTlsInitial
+                    ? "OpenVPN TLS handshake is still pending after 12 seconds"
+                    : "OpenVPN server has not responded after 12 seconds");
+            }
+        }
+
         private void SetConnecting()
         {
+            ResetSpeedTest();
+            _timer.Stop();
             HeroTitle.SetResourceReference(TextBlock.TextProperty, "UiConnecting");
             ConnectButtonText.SetResourceReference(TextBlock.TextProperty, "UiCancelConnection");
             DetailStateBadgeText.SetResourceReference(TextBlock.TextProperty, "UiConnecting");
@@ -209,6 +327,8 @@ namespace LumenVPN
 
         private void SetDisconnected()
         {
+            _connectTimer.Stop();
+            ResetSpeedTest();
             _timer.Stop();
             _active = null;
             HeroTitle.SetResourceReference(TextBlock.TextProperty, "UiDisconnected");
@@ -219,6 +339,75 @@ namespace LumenVPN
             ShieldCheck.Visibility = Visibility.Collapsed;
             EngineDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "StatusIdleBrush");
             if (_tray != null) _tray.SetState(VpnState.Disconnected, null);
+        }
+
+        private void StopEngine()
+        {
+            var engine = _engine;
+            _engine = null;
+            if (engine == null) return;
+            try { engine.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
+            engine.Dispose();
+        }
+
+        private async void OnSpeedTest(object sender, RoutedEventArgs e)
+        {
+            if (_speedTest != null)
+            {
+                SpeedTestButton.IsEnabled = false;
+                _speedTest.Cancel();
+                return;
+            }
+            if (!_timer.IsEnabled || _engine == null || _engine.HasExited) return;
+
+            using (var run = new CancellationTokenSource())
+            {
+                _speedTest = run;
+                DetailLatency.Text = "—";
+                DetailDownload.Text = "—";
+                SpeedTestButton.SetResourceReference(ContentControl.ContentProperty, "UiCancel");
+                SpeedTestStatus.SetResourceReference(TextBlock.TextProperty, "UiSpeedTesting");
+                string status = "UiSpeedTestComplete";
+                try
+                {
+                    var result = await SpeedTest.MeasureAsync(run.Token);
+                    if (_speedTest != run || _engine == null || _engine.HasExited) return;
+                    run.Token.ThrowIfCancellationRequested();
+                    DetailLatency.Text = result.Item1.ToString("F0") + " ms";
+                    DetailDownload.Text = result.Item2.ToString("F1") + " Mbps";
+                }
+                catch (OperationCanceledException) { status = "UiSpeedTestCanceled"; }
+                catch (TimeoutException) { status = "UiSpeedTestTimeout"; }
+                catch (InvalidDataException) { status = "UiSpeedTestServer"; }
+                catch (IOException) { status = "UiSpeedTestFailed"; }
+                catch (WebException ex)
+                {
+                    status = ex.Status == WebExceptionStatus.NameResolutionFailure ? "UiSpeedTestDns"
+                        : ex.Status == WebExceptionStatus.ProtocolError ? "UiSpeedTestServer" : "UiSpeedTestFailed";
+                }
+                finally
+                {
+                    if (_speedTest == run)
+                    {
+                        _speedTest = null;
+                        SpeedTestButton.IsEnabled = _timer.IsEnabled;
+                        SpeedTestButton.SetResourceReference(ContentControl.ContentProperty, "UiSpeedTest");
+                        SpeedTestStatus.SetResourceReference(TextBlock.TextProperty, status);
+                    }
+                }
+            }
+        }
+
+        private void ResetSpeedTest()
+        {
+            var run = _speedTest;
+            _speedTest = null;
+            if (run != null) run.Cancel();
+            SpeedTestButton.IsEnabled = false;
+            SpeedTestButton.SetResourceReference(ContentControl.ContentProperty, "UiSpeedTest");
+            SpeedTestStatus.SetResourceReference(TextBlock.TextProperty, "UiSpeedTestConnect");
+            DetailLatency.Text = "—";
+            DetailDownload.Text = "—";
         }
         private async void OnAddProfile(object sender, RoutedEventArgs e)
         {
@@ -344,7 +533,8 @@ namespace LumenVPN
         {
             ThemeManager.Changed -= OnThemeChanged;
             if (_tray != null) _tray.Dispose();
-            if (_engine != null) { try { _engine.Kill(); } catch { } _engine.Dispose(); }
+            ResetSpeedTest();
+            StopEngine();
             base.OnClosed(e);
             Application.Current.Shutdown();
         }
