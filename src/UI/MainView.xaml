@@ -347,20 +347,19 @@
                         </Grid>
                     </StackPanel>
 
-                    <StackPanel Grid.Row="2" VerticalAlignment="Bottom" Margin="2,16,2,0">
-                        <Grid>
-                            <local:LetterSpacedText Text="REAL-TIME THROUGHPUT" Style="{StaticResource MicroLabelStyle}" FontSize="8"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="DownRateText" Text="↓ 0 KB/s" Style="{StaticResource ValueTextStyle}"
-                                           FontSize="9.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                                <TextBlock x:Name="UpRateText" Text="↑ 0 KB/s" Style="{StaticResource ValueTextStyle}"
-                                           FontSize="9.5" Foreground="{DynamicResource TextTertiaryBrush}" Margin="10,0,0,0"/>
-                            </StackPanel>
-                        </Grid>
-                        <local:Sparkline x:Name="ThroughputChart" Height="58" Margin="0,8,0,0"/>
-                    </StackPanel>
-
                     <StackPanel Grid.Row="3" Margin="2,10,2,0">
+                        <Border Style="{StaticResource HairlineStyle}"/>
+                        <Grid Height="29">
+                            <TextBlock Text="{DynamicResource UiDownloadSpeed}" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="DetailDownload" Text="—" Style="{StaticResource ValueTextStyle}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Button x:Name="SpeedTestButton" Style="{StaticResource TextButtonStyle}" HorizontalAlignment="Left"
+                                Click="OnSpeedTest" Content="{DynamicResource UiSpeedTest}" IsEnabled="False"/>
+                        <TextBlock x:Name="SpeedTestStatus" Text="{DynamicResource UiSpeedTestConnect}" Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        <TextBlock Text="speed.cloudflare.com · ≤ 10 MB" Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap" Margin="0,3,0,8"/>
                         <Button x:Name="OpenLogButton" Style="{StaticResource TextButtonStyle}" HorizontalAlignment="Left" Click="OnOpenLogs"
                                 Content="{DynamicResource UiViewLog}"/>
                     </StackPanel>
