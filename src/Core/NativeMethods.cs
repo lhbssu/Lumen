@@ -10,6 +10,8 @@ namespace LumenVPN
         public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWA_CAPTION_COLOR = 35;
         public const int DWMWA_TEXT_COLOR = 36;
+        public const int WM_APP = 0x8000;
+        public const int WM_SHOW_LUMEN_WINDOW = WM_APP + 1;
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -36,6 +38,9 @@ namespace LumenVPN
         public static extern bool SetForegroundWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
+        public static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
         public static extern bool IsIconic(IntPtr hwnd);
 
         public static void ActivateExistingWindow(string title)
@@ -44,8 +49,7 @@ namespace LumenVPN
             {
                 IntPtr hwnd = FindWindow(null, title);
                 if (hwnd == IntPtr.Zero) return;
-                ShowWindow(hwnd, 9);
-                SetForegroundWindow(hwnd);
+                SendMessage(hwnd, WM_SHOW_LUMEN_WINDOW, IntPtr.Zero, IntPtr.Zero);
             }
             catch { }
         }
